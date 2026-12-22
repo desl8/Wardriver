@@ -1,20 +1,14 @@
 // SquachWatch-CYD — SquachMesh, the half that does not touch a radio.
 //
-// Who is visiting, what their advert said, when they were last heard, and
+// Who is in range, what their advert said, when they were last heard, and
 // where a message frame goes: all of it is bytes in and state out, so it lives
 // here where the emulator can compile it too. The radio half -- NimBLE
 // advertising and our own address -- is Mesh::radioTick() in detection.cpp on
 // the device and in sim/meshsim.cpp in the emulator.
-//
-// That split is the point. The emulator's virtual peer feeds real advert bytes
-// into the same onManufacturerData() a real scan callback calls, so a visit in
-// the emulator goes through the real decoder, the real one-visitor rule and the
-// real staleness timeout rather than a copy of them that could drift.
 #include "detection.h"
 
 #if SQUACH_MESH
 #include "squachmesh.h"
-#include "squachy.h"
 #include "settings.h"
 #include "meshmsg.h"
 #include "meshtalk.h"
@@ -22,11 +16,8 @@
 
 namespace Mesh {
 
-// One visitor at a time -- decided deliberately, and for screen space rather
-// than memory: 320x240 already holds Squachy, a pet, twelve counters and
-// three buttons. A second arrival while somebody is here is dropped rather
-// than queued, because a visit is a moment and not a message that has to be
-// delivered.
+// One peer at a time for the legacy visitor slot (kept for the protocol, no
+// longer drawn: the firmware no longer shows mascots).
 static SquachMesh::Peer s_peer{};
 static uint8_t          s_peerMac[6] = {0};
 static uint32_t         s_peerSeen   = 0;
@@ -36,34 +27,16 @@ static bool             s_havePeer   = false;
 static uint8_t          s_nameMac[6] = { 0 };
 static char             s_name[13]   = { 0 };
 
-// How long a peer survives without being heard from again. Adverts go out
-// every 1500ms, but a scanner does not hear every one: at the usual scan
-// window the watch caught one in three for stretches (a 4.5 s gap, bench
-// 2026-09-24), and a wrist over the antenna eats more. At 12 s that walked
-// squad members off the watch's screen and straight back on. 20 s is four
-// such gaps -- long enough that a pocket, a wall or an arm does not end a
-// visit, short enough that somebody who actually left soon stops standing on
-// your screen.
 static const uint32_t PEER_STALE_MS = 20000;
 
-// Every SquachWatch heard lately, not just the one visiting: the count behind
-// the small "+2" beside the visitor. Addresses only, eight of them, RAM only,
-// each gone twenty seconds after it stops being heard. Written in the BLE task
-// and read in the loop; a count wrong by one for a frame is the worst a race
-// here can do.
+// Every SquachWatch heard lately: the squad list behind the SQUAD screen.
+// Addresses only, eight of them, RAM only, each gone twenty seconds after it
+// stops being heard. Written in the BLE task and read in the loop.
 static const uint8_t SQUAD_N = 8;
 static uint8_t  s_squadMac[SQUAD_N][6];
 static uint32_t s_squadSeen[SQUAD_N];
 static bool     s_squadLive[SQUAD_N];
-static SquachMesh::Peer s_squadPeer[SQUAD_N];   // what each one looks like
-
-// A goblin from Network Goblin Scout (goblin.h): the first one heard, until
-// it has been quiet for PEER_STALE_MS. Written in the BLE task, read in the
-// loop, like the peer above. Its ID is the only thing that says it is the
-// same goblin, and it is kept only while it is here.
-static Goblin::Visitor s_goblin{};
-static uint32_t        s_goblinSeen = 0;
-static bool            s_haveGoblin = false;
+static SquachMesh::Peer s_squadPeer[SQUAD_N];
 
 // The visitor somebody picked on the SQUAD screen, if any. RAM only.
 static uint8_t  s_preferMac[6] = { 0 };
@@ -118,12 +91,6 @@ static void squadNote(const uint8_t* mac, uint32_t now, const SquachMesh::Peer& 
         memcpy(s_squadMac[slot], mac, 6);
         s_squadLive[slot] = true;
         Serial.printf("[squad] %02x%02x arrived\n", mac[4], mac[5]);
-    } else if ((int32_t)(now - s_squadSeen[slot]) > 4000) {
-        // BENCH: adverts go out every 1.5 s, so a gap this long is three or
-        // more missed in a row; past PEER_STALE_MS the member has left the screen.
-        Serial.printf("[squad] %02x%02x heard again after %lu ms%s\n", mac[4], mac[5],
-                      (unsigned long)(now - s_squadSeen[slot]),
-                      (int32_t)(now - s_squadSeen[slot]) > (int32_t)PEER_STALE_MS ? " (had left)" : "");
     }
     s_squadPeer[slot] = p;
     s_squadSeen[slot] = now;
@@ -172,25 +139,11 @@ const SquachMesh::Peer* peer() {
     return s_havePeer ? &s_peer : nullptr;
 }
 const uint8_t* peerMac() { return s_peerMac; }
-const Goblin::Visitor* goblin() { return s_haveGoblin ? &s_goblin : nullptr; }
 
-// What we look like, read fresh each time rather than cached: the outfit and
-// the name can both change while this is running, and a peer drawing a stale
-// version of us is a bug nobody would think to look for.
+// Our advert: a fixed, minimal presence. There is no mascot to describe any
+// more, so the appearance fields stay at zero and no custom name is sent.
 size_t buildSelf(uint8_t* out) {
     SquachMesh::Peer me{};
-    me.nick   = Squachy::nicknameIndex();
-    me.outfit = Squachy::outfitIndex();
-    me.shade  = Squachy::shadesIndex();
-    me.aura   = Squachy::hasAura() && Settings::auraShown();
-    const char* cn = Squachy::customName();
-    me.custom = (cn && cn[0]);
-    me.name[0] = '\0';
-    if (me.custom) {
-        size_t i = 0;
-        for (; i < SquachMesh::NAME_LEN && cn[i]; i++) me.name[i] = cn[i];
-        me.name[i] = '\0';
-    }
     return SquachMesh::encode(me, out);
 }
 
@@ -204,21 +157,6 @@ bool onManufacturerData(const uint8_t* d, size_t len, const uint8_t* mac, uint32
     if (len < 2 + SquachMesh::LEN_INDEXED) return false;
     const uint16_t cid = (uint16_t)(d[0] | ((uint16_t)d[1] << 8));
     if (cid != SquachMesh::COMPANY_ID) return false;
-
-    // A goblin. 'N' 'G' where SquachMesh has 'S' 'Q' 'M' '1', so neither
-    // decoder believes the other's advert. Consumed here either way: a goblin
-    // is a visitor, and must never reach the signature tables.
-    {
-        Goblin::Visitor g;
-        if (Goblin::decode(d + 2, len - 2, g)) {
-            if (!s_haveGoblin || g.id == s_goblin.id) {
-                s_goblin = g;
-                s_goblinSeen = now;
-                s_haveGoblin = true;
-            }
-            return true;
-        }
-    }
 
     // A message frame rather than an advert. Queued raw for the loop task:
     // this runs in the BLE host task and the cipher lives on the loop, so no
@@ -235,34 +173,21 @@ bool onManufacturerData(const uint8_t* d, size_t len, const uint8_t* mac, uint32
     SquachMesh::Peer p;
     if (!SquachMesh::decode(d + 2, len - 2, p)) return false;
     if (p.phone) phoneNote(mac, p.id, now);
-    squadNote(mac, now, p);     // everybody counts, visiting or not
+    squadNote(mac, now, p);     // everybody counts
 
-    // Remembered for a message frame later in this same callback: the name
-    // goes on the message, and the advert is the only place it travels.
+    // Remembered for a message frame later in this same callback.
     {
         memcpy(s_nameMac, mac, 6);
-        const char* nm = (p.custom && p.name[0]) ? p.name : Squachy::nicknameAt(p.nick);
+        const char* nm = (p.custom && p.name[0]) ? p.name : "";
         size_t i = 0;
         for (; i < sizeof s_name - 1 && nm[i]; i++) s_name[i] = nm[i];
         s_name[i] = '\0';
     }
 
-    // Ours. Keep the one we already have unless this IS the one we already
-    // have -- a second SquachWatch arriving mid-visit does not get to shove
-    // the first one off the screen.
-    //
-    // ...unless the SQUAD screen picked this one. Then it takes the slot, and
-    // the visit machine sees a different guest and plays the goodbye.
+    // Keep the one we already have unless this IS the one we already have.
     const bool chosen = s_preferSet && memcmp(mac, s_preferMac, 6) == 0;
     if (s_havePeer && memcmp(mac, s_peerMac, 6) != 0 && !chosen) return true;
 
-#ifdef BENCH_TOOLS
-    // A new visitor, for proving a phone (or anything) can visit from the bench.
-    if (!s_havePeer || memcmp(mac, s_peerMac, 6) != 0)
-        Serial.printf("[mesh] visitor %02X:%02X:%02X:%02X:%02X:%02X nick %u outfit %u shade %u aura %u name \"%s\"\n",
-                      mac[5], mac[4], mac[3], mac[2], mac[1], mac[0], (unsigned)p.nick, (unsigned)p.outfit,
-                      (unsigned)p.shade, (unsigned)p.aura, p.custom ? p.name : "");
-#endif
     s_peer = p;
     memcpy(s_peerMac, mac, 6);
     s_peerSeen = now;
@@ -273,19 +198,9 @@ bool onManufacturerData(const uint8_t* d, size_t len, const uint8_t* mac, uint32
 void tick(uint32_t now) {
     radioTick(now);
 
-    // Detecting is its own switch now, and off means no visitor at all --
-    // not "advertise less". A peer already on screen is dropped rather than
-    // frozen there.
-    if (!Settings::meshDetect()) { s_havePeer = false; s_haveGoblin = false; return; }
-    if (s_haveGoblin && (int32_t)(now - s_goblinSeen) > (int32_t)PEER_STALE_MS) s_haveGoblin = false;
+    if (!Settings::meshDetect()) { s_havePeer = false; return; }
 
-    // SIGNED. s_peerSeen is stamped in the BLE task with its own millis(),
-    // which can be later than this loop pass's `now`; unsigned, that age was
-    // minus a few ms, read as 49 days, and the visitor was dropped the
-    // instant it was heard -- then heard again: the watch's guest phasing in
-    // and out. The watch loops ten times a second with its screen off, so it
-    // hit this far more often than the CYDs. The squad list was already
-    // signed, which is why the member count never flickered.
+    // SIGNED: s_peerSeen is stamped in the BLE task with its own millis().
     if (s_havePeer && (int32_t)(now - s_peerSeen) > (int32_t)PEER_STALE_MS) s_havePeer = false;
 }
 

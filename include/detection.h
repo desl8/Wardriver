@@ -2,7 +2,6 @@
 #pragma once
 #if SQUACH_MESH
 #include "squachmesh.h"
-#include "goblin.h"
 #endif
 #include "state.h"
 #include "sd_log.h"
@@ -144,9 +143,6 @@ namespace Mesh {
     // The visitor, or nullptr. Goes stale on its own if the peer walks away.
     const SquachMesh::Peer* peer();
     const uint8_t*          peerMac();
-    // A goblin from Network Goblin Scout in range (goblin.h), or nullptr. One
-    // at a time, the first heard; stale like a peer. Never a detection.
-    const Goblin::Visitor*  goblin();
     // How many SquachWatches have been heard in the last twenty seconds (PEER_STALE_MS) --
     // the visitor and everybody else. For the small "+2" beside him.
     uint8_t                 squadCount(uint32_t now);
@@ -530,8 +526,10 @@ public:
     // actively looking at already, so there's nothing to pop up over.
     // rawKind (RawBleKind): what the raw scan took the device for. A phone's
     // kind turns on the ID-change watch below; 0 for everything else.
-    void huntBle(const uint8_t* mac, const char* name, uint8_t rawKind = 0);
-    void huntWifi(const uint8_t* bssid, const char* ssid);
+    void huntBle(const uint8_t* mac, const char* name, uint8_t rawKind = 0,
+                 DetectionType type = DetectionType::UNKNOWN);
+    void huntWifi(const uint8_t* bssid, const char* ssid,
+                  DetectionType type = DetectionType::UNKNOWN);
     void clearHunt();
     // The hunt half of isWatched(), and for the same reason: HUNT was the
     // other one-way door -- clearHunt() had no caller outside the wipe, so a
@@ -542,6 +540,7 @@ public:
     }
     WatchKind huntKind() const { return _huntKind; }
     const char* huntLabel() const { return _huntLabel; }
+    DetectionType huntType() const { return _huntType; }
     uint8_t huntRssiCount() const { return _huntRssiCount; }
     int8_t  huntRssiAt(uint8_t idx) const;
 
@@ -787,6 +786,7 @@ private:
     WatchKind _huntKind = WatchKind::NONE;
     uint8_t   _huntMac[6] = {0};
     char      _huntLabel[24] = "";
+    DetectionType _huntType = DetectionType::UNKNOWN;
     int8_t    _huntRssiHist[WATCH_RSSI_CAP] = {0};
     uint8_t   _huntRssiHead  = 0;
     uint8_t   _huntRssiCount = 0;

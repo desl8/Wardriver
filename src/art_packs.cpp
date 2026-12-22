@@ -1,6 +1,5 @@
 // Art packs onto the SD card over the cable -- see include/art_packs.h.
 #include "art_packs.h"
-#include "alley_bg.h"
 
 #if SQW_ART_PACK && defined(ARDUINO_ARCH_ESP32)
 
@@ -40,8 +39,8 @@ bool goodName(const char* n) {
 
 // Every pack the board knows about lets go of its file, and looks again
 // afterwards. ALLEY CAT is the only one so far.
-void packsLetGo()   { AlleyBg::cardGone(); }
-void packsLookAgain() { AlleyBg::cardMounted(); }
+void packsLetGo()   {}
+void packsLookAgain() {}
 
 void pathOf(char* out, size_t cap, const char* name, const char* ext) {
     snprintf(out, cap, "%s/%s.%s", DIR_PATH, name, ext);

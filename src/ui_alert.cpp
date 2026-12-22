@@ -16,7 +16,6 @@
 #include "places.h"
 #include "regulars.h"
 #include "clock.h"
-#include "squachy.h"
 #include "settings.h"
 #include "alert_skin.h"
 #include <Arduino.h>

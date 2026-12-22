@@ -2,7 +2,6 @@
 #include "ui_colorcheck.h"
 #include "theme.h"
 #include "settings.h"
-#include "squachy.h"
 #include <Arduino.h>
 
 // Pure RGB565 primaries, deliberately NOT Theme::RED/GREEN (those are
@@ -50,8 +49,9 @@ static void computeGeom(int w, int h,
     // Everything a step up on the large panels: Squachy, the 16-row body
     // font for the caption, size-4 colour words and taller buttons.
     const bool big = Theme::large();
-    squachyScale = big ? 1.0f : 0.6f;
-    squachyBaseY = big ? 80 : 50;
+    (void)big;
+    squachyScale = 0.0f;
+    squachyBaseY = 50;
     captionTop = squachyBaseY + 14;
     captionMaxW = w - 24;
     wordsTop  = captionTop + CAPTION_MAX_LINES * (big ? 18 : 10) + 4;
@@ -91,7 +91,6 @@ void uiColorCheckTick(TFT_eSPI& t, uint32_t now) {
     // left null) -- his normal speech bubble caps at 2 short lines,
     // too little room for this caption, so it's drawn as its own
     // wrapped block below him instead, with a real line budget.
-    if (squachyScale > 0.0f) Squachy::drawWaving(t, w / 2, squachyBaseY, now, squachyScale, nullptr);
 
     Theme::bodyFontOn(t);
     t.setTextWrap(false);

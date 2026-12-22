@@ -28,7 +28,6 @@
 
 #include "theme.h"
 #include "settings.h"
-#include "squachy.h"
 #include "qwerty.h"
 #include "meshmsg.h"
 #include <Arduino.h>   // millis(), for the PIN pad's wrong-guess shake
@@ -98,7 +97,7 @@ uint8_t     s_forgotTaps  = 0;
 uint32_t    s_forgotAt    = 0;
 bool        s_pinForgotHit = false;
 const uint32_t FORGOT_ARM_MS = 5000;
-uint8_t  s_max    = Squachy::CUSTOM_NAME_MAX;
+uint8_t  s_max    = 12;
 bool     s_msgOk  = false;      // a message ended on OK, not BACK
 
 char     s_buf[MeshMsg::TEXT_MAX + 1];
@@ -153,17 +152,15 @@ void saveAndClose() {
         while (s_len && s_buf[s_len - 1] == ' ') s_buf[--s_len] = '\0';
         s_msgOk = s_len > 0;
     } else {
-        Squachy::setCustomName(s_len ? s_buf : nullptr);
     }
     s_done = true;
 }
-void deleteLast() { commitPending(); if (s_len) s_buf[--s_len] = '\0'; Squachy::noteBackspace(); }
+void deleteLast() { commitPending(); if (s_len) s_buf[--s_len] = '\0'; }
 // The name board's SHUFFLE: whatever was typed goes, and the curated name
 // steps to the next one. OK from here keeps it -- an empty board means
 // "the curated one", which is what the readout shows.
-void shuffleName() { commitPending(); s_len = 0; s_buf[0] = '\0'; Squachy::cycleNickname(); }
+void shuffleName() { commitPending(); s_len = 0; s_buf[0] = '\0'; }
 void appendChar(char c) {
-    Squachy::noteTyped();
     commitPending();
     if (s_len < s_max) { s_buf[s_len++] = c; s_buf[s_len] = '\0'; }
 }
@@ -318,8 +315,8 @@ static void qwertyRelease() {
 void uiPhoneInit(TFT_eSPI& t) {
     (void)t;
     s_mode = Mode::NAME;
-    s_max  = Squachy::CUSTOM_NAME_MAX;
-    start(Squachy::customName());
+    s_max  = 12;
+    start(nullptr);
 }
 
 void uiPhoneInitMessage(TFT_eSPI& t, const char* text) {
@@ -514,7 +511,6 @@ void uiPhoneTouch(int x, int y, uint32_t now, PhoneTouch phase) {
         if (i == 9) {                                   // DEL
             commitPending();
             if (s_len) s_buf[--s_len] = '\0';
-            Squachy::noteBackspace();
             return;
         }
         if (i == 11) {                                  // OK
@@ -544,7 +540,6 @@ void uiPhoneTouch(int x, int y, uint32_t now, PhoneTouch phase) {
             // is what lets you type two letters off one key by waiting, and
             // two off different keys without waiting at all.
             if (s_len >= s_max) return;
-            Squachy::noteTyped();
             s_tapIx = 0;
             s_buf[s_len++] = letters[0];
             s_buf[s_len] = '\0';
@@ -599,7 +594,7 @@ void uiPhoneTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adv
     t.setTextColor(Theme::GREEN);
     if (!s_ringFrom) s_ringFrom = now ? now : 1;
     const uint32_t ring = now - s_ringFrom;
-    if (Squachy::th3Wearing() && ring < 2800u) {
+    if (false && ring < 2800u) {
         // RING RING, then OPERATOR. -- the case's bells shaking while it
         // rings. Then the board is yours as usual; a tap meanwhile still
         // types, it just is not shown until the call is over.
@@ -619,7 +614,7 @@ void uiPhoneTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adv
     // An empty name board shows the curated name he has now, dimmed: that
     // is what OK keeps, and what SHUFFLE changes.
     const bool curated = !msg() && s_len == 0;
-    const char* shown = curated ? Squachy::nickname() : s_buf;
+    const char* shown = s_buf;
     const int tw = t.textWidth(shown);
     int tx = dX + 7;
     if (tw > dW - 20) tx = dX + dW - 13 - tw;

@@ -21,7 +21,6 @@
 #include "sense_store.h"
 #include "sense_vitals.h"
 #include "theme.h"
-#include "squachy.h"
 #include "settings.h"
 #include <Arduino.h>
 #include <math.h>
@@ -152,17 +151,13 @@ struct Startle {
     }
 };
 
-void squachy(TFT_eSPI& t, int8_t outfit, Squachy::VisitPose pose, int cx, int feetY, float scale, uint32_t now, const char* line = nullptr) {
-    if (outfit >= 0) Squachy::setOutfitPreview(outfit);
-    Squachy::drawWaving(t, cx, feetY, now, scale, line, line != nullptr, 0, false, 34, false, false, line != nullptr, pose);
-    if (outfit >= 0) Squachy::setOutfitPreview(-1);
-}
+namespace Squachy { enum VisitPose { NONE, STARTLED, POINT, CROUCH, SLEEPY, CHEER, SAD, SALUTE, LOOK_AROUND, WAVE }; }
+void squachy(TFT_eSPI&, int8_t, Squachy::VisitPose, int, int, float, uint32_t, const char* = nullptr) {}
 
 // Every transmitter keeps one outfit and one name, from its address (the
 // LORA page names its nodes the same way). The names are the owner's own
 // picks: 90s Nickelodeon (Rocko, Real Monsters, Ren & Stimpy, Hey Arnold,
 // Pete & Pete, Doug) and Fallout.
-inline int8_t pathOutfit(uint16_t tag) { return (int8_t)(1 + tag % 19); }
 const char* const CRYPTIDS[16] = { "HEFFER", "ROCKO", "KRUMM", "GROMBLE", "ICKIS", "OBLINA", "STIMPY", "HELGA",
                                    "ARTIE", "DOUG", "DOGMEAT", "CODSWORTH", "VAULT BOY", "DEATHCLAW", "MR HANDY", "BRAHMIN" };
 const char* pathName(uint8_t k) {

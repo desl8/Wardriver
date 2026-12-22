@@ -23,7 +23,6 @@
 #include "theme.h"
 #include "privacy.h"
 #include "gnss.h"
-#include "squachy.h"
 #include <Arduino.h>
 #include <math.h>
 #include <string.h>

@@ -32,7 +32,6 @@
 #include "lora_dm.h"
 #include "lora_mcdm.h"
 #include "lora_chat_store.h"
-#include "squachy.h"
 #include "clock.h"
 #include <Preferences.h>
 #include "settings.h"
@@ -1260,7 +1259,7 @@ static void dmTick(uint32_t now) {
         if (!got) return;
         bool ok = false;
         if (dbm) {
-            const char* name = MyName::longName(Settings::loraName(), Squachy::nickname());
+            const char* name = MyName::longName(Settings::loraName(), nullptr);
             uint8_t f[256], data[220];
             uint16_t n = 0;
             const Meshtastic::Channel ch = presetChannelKey(prof);
@@ -1361,7 +1360,7 @@ static void mcTick(uint32_t now) {
     const Profile& prof = profile(idx);
     int8_t dbm = (int8_t)Settings::loraTxDbm();
     if (prof.group == PG_MESH_EU && dbm > EU_MESH_DBM_MAX) dbm = EU_MESH_DBM_MAX;
-    const char* name = MyName::longName(Settings::loraName(), Squachy::nickname());
+    const char* name = MyName::longName(Settings::loraName(), nullptr);
     for (int k = 0; k < 2; k++) {
         McDm::Out o;
         if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) return;

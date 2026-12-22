@@ -6,7 +6,6 @@
 #endif
 #include "security.h"
 #include "clock.h"
-#include "alley_bg.h"     // SQW_ART_PACK
 #include "art_packs.h"
 #include <ctype.h>
 #include <Arduino.h>

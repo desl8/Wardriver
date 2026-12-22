@@ -5,7 +5,6 @@
 #include "frame_push.h"   // busLock(): the card shares the panel's bus
 #include "sd_row.h"
 #include "clock.h"
-#include "alley_bg.h"
 #if defined(CYD_GPS)
 #include "gnss.h"
 #endif
@@ -227,7 +226,6 @@ bool SdLog::begin() {
     Serial.printf("[sd] card mounted: %llu MB\n", (unsigned long long)(CARD.cardSize() >> 20));
     _ready = true;
     openDaily();
-    AlleyBg::cardMounted();   // an art pack on the card (ALLEY CAT)
     return true;
 }
 
@@ -308,7 +306,6 @@ void SdLog::logEvent(const Detection& d) {
 
 void SdLog::release() {
     if (!_ready) return;
-    AlleyBg::cardGone();
     FramePush::busLock();
     CARD.end();
     FramePush::busUnlock();

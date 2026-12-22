@@ -17,8 +17,6 @@ namespace Settings {
 static Preferences s_prefs;
 static uint8_t     s_palette    = 0;
 static Background  s_background = Background::DIGITAL;
-static uint16_t    s_mascotPace   = 120;   // PACE: ms between the mascot's steps
-static uint8_t     s_mascotTempo  = 70;    // TEMPO: percent on his durations
 static bool        s_inverted   = false;
 static bool        s_rgbSwapped = false;
 static bool        s_colorChecked = false;
@@ -52,7 +50,6 @@ static const bool DEFAULT_ROTATION_LOCK = true;
 static const bool DEFAULT_ROTATION_LOCK = false;
 #endif
 static bool        s_rotationLocked = DEFAULT_ROTATION_LOCK;
-static bool        s_aura = true;
 static bool        s_detXp = true;
 static bool        s_lavaLamp = true;
 static bool        s_seasonal = true;     // SEASONAL: AUTO (the December look) or OFF
@@ -71,11 +68,6 @@ static bool        s_alertSunset = true;
 // SQUAD_N in mesh.cpp). A menu that offered thirty would be offering something
 // the hardware cannot hear: the ninth board in the room evicts the first, and
 // the screen would still show eight.
-static const uint8_t CROWD_MAX = 8;
-static uint8_t     s_meshCrowd = 1;   // how many on screen at once, 1..CROWD_MAX; 0 = NONE
-static bool        s_deskSquad     = false;   // the squad on the desk clock as well
-static uint8_t     s_deskCrowd     = 1;       // the desk's own HOW MANY
-static bool        s_deskFullVisit = false;   // one visitor: the whole visit, not a chat
 // The screen's starting rotation: landscape on every CYD; the watch reads
 // one step round from that with its crown on the right (LilyGo's default).
 #if defined(TWATCH_S3)
@@ -144,13 +136,15 @@ static const uint32_t DEFAULT_OFF = (1u << (uint8_t)DetectionType::IBEACON) |
 // last type silently loses its switch. NVS has always stored this through
 // putUInt/getUInt, so the saved format is unchanged and nothing migrates.
 static uint32_t    s_typeMask = 0;
+// Which device categories may interrupt with the ALERT screen. Same bit
+// layout as s_typeMask; MINE is always allowed and has its own list.
+static uint32_t    s_alertMask = 0;
 // MEDIUM (85%). Only ever consulted on a board that has never been told
 // otherwise -- anyone who has touched the SIZE row has a stored value and
 // keeps it, which is why changing this default is safe.
-static uint8_t     s_sqSizeIx = 1;
 static uint8_t     s_brightness = 255;
-static Confidence  s_minConf    = Confidence::LOW_CONF;
-static bool        s_boringMode = false;
+static Confidence  s_minConf = Confidence::LOW_CONF;
+static bool        s_boringMode = true;   // TERMINAL MODE is the only mode
 static bool        s_alleyUnlocked = false;   // ALLEY CAT earned (the deja vu cat)
 
 // ---- power saver ---------------------------------------------------------
@@ -286,9 +280,6 @@ static bool    s_updateCheck  = true;
 static uint8_t s_timeZone     = 10;   // UTC in Clock's table
 static bool    s_tzChosen     = false;
 static const char* const LIGHT_IDLE_NAMES[]  = { "OFF", "BREATHE", "SOLID" };
-static const char* const BANTER_NAMES[]      = { "IMPORTANT", "LESS", "NORMAL", "MORE" };
-static const float       BANTER_SCALE[]      = { 2.5f, 2.5f, 1.0f, 0.5f };
-static uint8_t s_banter = 2;   // NORMAL: what every board did before the row existed
 // BACKGROUND is stored as 10, after the fixed colours, so the indices saved
 // by the first build stay what they were; the cycle below still visits it
 // second, next to THEME, which is where it belongs on the screen.
@@ -648,26 +639,9 @@ void load() {
 #endif
     // 120 and 70: chosen by eye on two boards the day the frame rate doubled
     // (2026-09-20), against 62 and 100, and kept.
-    s_mascotPace   = (uint16_t)s_prefs.getUInt("pace", 120);
-    s_mascotTempo  = s_prefs.getUChar("tempo", 70);
-    if (s_mascotPace < 10 || s_mascotPace > 500) s_mascotPace = 120;
-    if (s_mascotTempo < 50 || s_mascotTempo > 200) s_mascotTempo = 70;
 #if SQUACH_MESH
     // Both off unless asked for. See the note in settings.h.
     s_meshDetect   = s_prefs.getBool("meshrx", false);
-    s_meshCrowd    = s_prefs.getUChar("crowd", 1);
-    if (s_meshCrowd > CROWD_MAX) s_meshCrowd = 1;
-    // Two draws exactly what one does -- see cycleMeshCrowd(). An older build
-    // could not have stored it, but a hand-edited NVS can, and a setting that
-    // does nothing is worse than one that moved.
-    if (s_meshCrowd == 2) s_meshCrowd = 3;
-    s_deskSquad     = s_prefs.getBool("crwdesk", false);
-    // Follows the main screen's until the desk has one of its own: the two
-    // were one setting, and a board upgraded mid-use should look the same.
-    s_deskCrowd     = s_prefs.getUChar("dskcrwd", s_meshCrowd);
-    // NONE is the main screen's alone (the desk has SQUAD ON DESK for that).
-    if (s_deskCrowd < 1 || s_deskCrowd > CROWD_MAX || s_deskCrowd == 2) s_deskCrowd = s_meshCrowd ? s_meshCrowd : 1;
-    s_deskFullVisit = s_prefs.getBool("dskvisit", false);
     s_meshTransmit = s_prefs.getBool("meshtx", false);
     s_meshConsent  = s_prefs.getBool("meshok", false);
     s_phoneQwerty  = s_prefs.getBool("qwerty", false);
@@ -680,7 +654,6 @@ void load() {
     s_rotationLocked = s_prefs.getBool("rotlock", DEFAULT_ROTATION_LOCK);
     // A new key, not the top hat's: somebody who took the hat off never said
     // anything about the aura, and should see it once before deciding.
-    s_aura           = s_prefs.getBool("aura", true);
     s_detXp          = s_prefs.getBool("detxp", true);
     s_lavaLamp       = s_prefs.getBool("lavalamp", true);
     s_seasonal       = s_prefs.getBool("seasonal", true);
@@ -721,7 +694,8 @@ void load() {
     if (s_autoQuiet != 0 && s_autoQuiet != 5 && s_autoQuiet != 10) s_autoQuiet = 0;
     s_minConf    = (Confidence)s_prefs.getUChar("conf", (uint8_t)Confidence::LOW_CONF);
     if ((uint8_t)s_minConf > (uint8_t)Confidence::HIGH_CONF) s_minConf = Confidence::LOW_CONF;
-    s_boringMode = s_prefs.getBool("boring", false);
+    // TERMINAL MODE is the only available mode: always on.
+    s_boringMode = true;
     s_alleyUnlocked = s_prefs.getBool("alleyCat", false);
     // BLACK only exists while boring mode does. A board that saved it and
     // then had boring mode turned off -- or one restored from someone
@@ -820,8 +794,6 @@ void load() {
     s_lightAlerts  = s_prefs.getBool("ltAlert", true);
     s_lightMsgs    = s_prefs.getBool("ltMsg", true);
     s_lightIdle    = s_prefs.getUChar("ltIdle", 1);
-    s_banter       = s_prefs.getUChar("banter", 2);
-    if (s_banter > 3) s_banter = 2;
     s_lightColor   = s_prefs.getUChar("ltColor", 0);
     // Seven steps since v1.25: two dimmer ones went in under the old five,
     // under a new key. A board that saved one of the five keeps its level
@@ -855,6 +827,7 @@ void load() {
     for (uint8_t t = 1; t < (uint8_t)DetectionType::COUNT; t++) allTypesOn |= (1u << t);
     allTypesOn &= ~DEFAULT_OFF;
     s_typeMask = s_prefs.getUInt("typemask", allTypesOn);
+    s_alertMask = s_prefs.getUInt("alertmask", allTypesOn);
     // A mask saved by an older build only has bits for the types that
     // existed then, so every type added since would come back OFF for
     // anyone who had ever touched the TYPE FILTER screen -- a new
@@ -863,8 +836,6 @@ void load() {
     // was written against; anything above that is a type the user has
     // never had the chance to express an opinion about, so it defaults
     // on like it would for a fresh install.
-    s_sqSizeIx = (uint8_t)s_prefs.getUInt("sqsize", 1);
-    if (s_sqSizeIx > 2) s_sqSizeIx = 2;
 
     uint8_t savedCount = (uint8_t)s_prefs.getUInt("typecount", 0);
     if (savedCount && savedCount < (uint8_t)DetectionType::COUNT) {
@@ -874,6 +845,14 @@ void load() {
         }
         s_prefs.putUInt("typemask", s_typeMask);
         s_prefs.putUInt("typecount", (uint32_t)DetectionType::COUNT);
+    }
+    {
+        const uint8_t savedAlert = (uint8_t)s_prefs.getUInt("alertcount", 0);
+        if (savedAlert && savedAlert < (uint8_t)DetectionType::COUNT) {
+            for (uint8_t t = savedAlert; t < (uint8_t)DetectionType::COUNT; t++) s_alertMask |= (1u << t);
+            s_prefs.putUInt("alertmask", s_alertMask);
+            s_prefs.putUInt("alertcount", (uint32_t)DetectionType::COUNT);
+        }
     }
 
     Theme::applyPalette(s_palette);
@@ -1075,7 +1054,6 @@ void markPocketNoteShown() {
     s_prefs.putBool("pocketnote", true);
 }
 
-bool auraShown() { return s_aura; }
 
 bool detXp() { return s_detXp; }
 
@@ -1141,11 +1119,6 @@ void toggleLavaLamp() {
     s_prefs.putBool("lavalamp", s_lavaLamp);
 }
 
-void toggleAura() {
-    s_aura = !s_aura;
-    s_prefs.putBool("aura", s_aura);
-}
-
 bool rotationLocked() { return s_rotationLocked; }
 
 void toggleRotationLock() {
@@ -1179,11 +1152,7 @@ void toggleLight()         { s_lightOn = !s_lightOn;         s_prefs.putBool("lt
 void toggleLightAlerts()   { s_lightAlerts = !s_lightAlerts; s_prefs.putBool("ltAlert", s_lightAlerts); }
 void toggleLightMessages() { s_lightMsgs = !s_lightMsgs;     s_prefs.putBool("ltMsg", s_lightMsgs); }
 void cycleLightIdle()      { s_lightIdle = (uint8_t)((s_lightIdle + 1) % 3);            s_prefs.putUChar("ltIdle", s_lightIdle); }
-uint8_t     banter()       { return s_banter; }
-const char* banterName()   { return BANTER_NAMES[s_banter > 3 ? 2 : s_banter]; }
-float       banterScale()  { return BANTER_SCALE[s_banter > 3 ? 2 : s_banter]; }
 // Quiet to loud: IMPORTANT, LESS, NORMAL, MORE, round again.
-void cycleBanter()         { s_banter = (uint8_t)((s_banter + 1) % 4);                 s_prefs.putUChar("banter", s_banter); }
 void cycleLightColor() {
     // THEME -> BACKGROUND -> RED ... WHITE -> THEME.
     if      (s_lightColor == 0)  s_lightColor = 10;
@@ -1224,18 +1193,12 @@ void stepTimeZone(int dir) {
     Clock::applyZone(s_timeZone);
 }
 
-bool boringMode() { return s_boringMode; }
+bool boringMode() { return true; }   // TERMINAL MODE is the only mode
 
 void toggleBoringMode() {
-    s_boringMode = !s_boringMode;
-    s_prefs.putBool("boring", s_boringMode);
-    // Turning boring mode off strands anyone sitting on BLACK: the option
-    // is gone from the ring, and without this they would be looking at a
-    // flat screen with no way to cycle out of it.
-    if (!s_boringMode && s_background == Background::BLACK) {
-        s_background = Background::DIGITAL;
-        s_prefs.putUChar("bg", (uint8_t)s_background);
-    }
+    // Kept for old callers: TERMINAL MODE cannot be switched off.
+    s_boringMode = true;
+    s_prefs.putBool("boring", true);
 }
 
 uint8_t brightness() { return s_brightness; }
@@ -1279,8 +1242,13 @@ void cycleAutoQuiet() {
 void cycleMinConfidence() {
     uint8_t next = (uint8_t)s_minConf + 1;
     if (next > (uint8_t)Confidence::HIGH_CONF) next = 0;
-    s_minConf = (Confidence)next;
-    s_prefs.putUChar("conf", next);
+    setMinConfidence((Confidence)next);
+}
+
+void setMinConfidence(Confidence c) {
+    if ((uint8_t)c > (uint8_t)Confidence::HIGH_CONF) c = Confidence::LOW_CONF;
+    s_minConf = c;
+    s_prefs.putUChar("conf", (uint8_t)s_minConf);
 }
 
 const char* minConfidenceLabel() {
@@ -1292,11 +1260,39 @@ const char* minConfidenceLabel() {
     }
 }
 
-// SMALL / MEDIUM / LARGE. LARGE is 100 and is the default, so a board that
-// has never been told otherwise draws him exactly as it always did.
-static const uint8_t     SQ_SIZE_PCT[3]   = { 70, 85, 100 };
-static const char* const SQ_SIZE_LABEL[3] = { "SMALL", "MEDIUM", "LARGE" };
-static const uint8_t     SQ_SIZE_N        = 3;
+bool alertTypeEnabled(DetectionType t) {
+    const uint8_t idx = (uint8_t)t;
+    if (idx == 0 || idx >= (uint8_t)DetectionType::COUNT) return true;
+    if (t == DetectionType::MINE) return true;
+    return (s_alertMask & (1u << idx)) != 0;
+}
+
+void toggleAlertType(DetectionType t) {
+    const uint8_t idx = (uint8_t)t;
+    if (idx == 0 || idx >= (uint8_t)DetectionType::COUNT || t == DetectionType::MINE) return;
+    s_alertMask ^= (1u << idx);
+    s_prefs.putUInt("alertmask", s_alertMask);
+    s_prefs.putUInt("alertcount", (uint32_t)DetectionType::COUNT);
+}
+
+void setAllAlertTypes(bool on) {
+    s_alertMask = 0;
+    if (on) for (uint8_t t = 1; t < (uint8_t)DetectionType::COUNT; t++) s_alertMask |= (1u << t);
+    s_prefs.putUInt("alertmask", s_alertMask);
+    s_prefs.putUInt("alertcount", (uint32_t)DetectionType::COUNT);
+}
+
+uint8_t alertEnabledTypeCount() {
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < CATALOGUE_N; i++)
+        if (s_alertMask & (1u << (uint8_t)catalogueAt(i))) n++;
+    return n;
+}
+
+const char* alertFilterLabel() {
+    if (alertEnabledTypeCount() < CATALOGUE_N) return "CUSTOM";
+    return minConfidenceLabel();
+}
 
 #if SQUACH_MESH
 bool meshDetect()   { return s_meshDetect; }
@@ -1311,59 +1307,6 @@ const char* meshDetectLabel()   { return s_meshDetect   ? "ON" : "OFF"; }
 // is the same answer the advertiser gets, so the row cannot say ON while
 // nothing is going out.
 const char* meshTransmitLabel() { return meshTransmit() ? "ON" : "OFF"; }
-uint8_t meshCrowd() { return s_meshCrowd; }
-bool    deskSquad() { return s_deskSquad; }
-void    toggleDeskSquad() {
-    s_deskSquad = !s_deskSquad;
-    s_prefs.putBool("crwdesk", s_deskSquad);
-}
-bool    deskFullVisit() { return s_deskFullVisit; }
-void    toggleDeskFullVisit() {
-    s_deskFullVisit = !s_deskFullVisit;
-    s_prefs.putBool("dskvisit", s_deskFullVisit);
-}
-uint8_t deskCrowd() { return s_deskCrowd; }
-
-static const char* crowdLabel(uint8_t n) {
-    // ONE is a different thing, not a count of one: it is the ordinary visit,
-    // with the set pieces and the emotes that a crowd stands down.
-    if (n == 0) return "NONE";
-    if (n == 1) return "ONE";
-    static char b[10];
-    snprintf(b, sizeof b, "UP TO %u", (unsigned)n);
-    return b;
-}
-const char* meshCrowdLabel() { return crowdLabel(s_meshCrowd); }
-const char* deskCrowdLabel() { return crowdLabel(s_deskCrowd); }
-
-// Every number from one to eight, one per tap, wrapping -- except two. It used
-// to offer only 1, 4 and 8 on the grounds that eight values would be eight
-// taps, which is true, but how many to put on screen is a matter of taste and
-// of screen size, and that is the owner's call rather than ours.
-//
-// TWO IS SKIPPED because it is the one number that would change nothing. The
-// crowd needs two PEERS before it draws anything, so "up to 2" is one visitor
-// -- which is the ordinary visit ONE already gives, and gives better: the
-// arrivals, the high fives, the rock-paper-scissors and every other set piece
-// written for exactly two Squachys, all of which a crowd stands down. A menu
-// value that silently does nothing reads as a bug.
-static uint8_t nextCrowd(uint8_t c) {
-    uint8_t n = (uint8_t)(c >= CROWD_MAX ? 1 : c + 1);
-    if (n == 2) n = 3;
-    return n;
-}
-// The main screen's goes NONE -> ONE -> 3 .. 8 -> NONE. NONE keeps everybody
-// off the screen -- no visit, no crowd -- while the squad badge, messages and
-// heads-ups carry on: one Squachy each when a desk full of boards is under test.
-void cycleMeshCrowd() {
-    s_meshCrowd = s_meshCrowd >= CROWD_MAX ? 0 : nextCrowd(s_meshCrowd);
-    s_prefs.putUChar("crowd", s_meshCrowd);
-}
-void cycleDeskCrowd() {
-    s_deskCrowd = nextCrowd(s_deskCrowd);
-    s_prefs.putUChar("dskcrwd", s_deskCrowd);
-}
-
 void cycleMeshDetect()   { s_meshDetect   = !s_meshDetect;   s_prefs.putBool("meshrx", s_meshDetect); }
 void cycleMeshTransmit() { s_meshTransmit = !s_meshTransmit; s_prefs.putBool("meshtx", s_meshTransmit); }
 
@@ -1403,28 +1346,6 @@ void toggleMeshHeadsUp() {
 bool meshTutorSeen()    { return s_msgTutor; }
 void setMeshTutorSeen() { s_msgTutor = true; s_prefs.putBool("msgtut", true); }
 #endif
-
-uint16_t mascotPaceMs() { return s_mascotPace; }
-void setMascotPaceMs(uint16_t ms) {
-    s_mascotPace = ms < 10 ? 10 : (ms > 500 ? 500 : ms);
-    s_prefs.putUInt("pace", s_mascotPace);
-}
-uint8_t mascotTempoPct() { return s_mascotTempo; }
-void setMascotTempoPct(uint8_t pct) {
-    s_mascotTempo = pct < 50 ? 50 : (pct > 200 ? 200 : pct);
-    s_prefs.putUChar("tempo", s_mascotTempo);
-}
-
-uint8_t squachySizePct() {
-    return SQ_SIZE_PCT[s_sqSizeIx < SQ_SIZE_N ? s_sqSizeIx : (uint8_t)(SQ_SIZE_N - 1)];
-}
-const char* squachySizeLabel() {
-    return SQ_SIZE_LABEL[s_sqSizeIx < SQ_SIZE_N ? s_sqSizeIx : (uint8_t)(SQ_SIZE_N - 1)];
-}
-void cycleSquachySize() {
-    s_sqSizeIx = (uint8_t)((s_sqSizeIx + 1) % SQ_SIZE_N);
-    s_prefs.putUInt("sqsize", s_sqSizeIx);
-}
 
 bool typeEnabled(DetectionType t) {
     uint8_t idx = (uint8_t)t;

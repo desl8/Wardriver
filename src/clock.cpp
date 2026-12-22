@@ -21,16 +21,12 @@ void consoleFrameShot();     // main.cpp: SENSE SHOT
 #include "flood_bench.h" // FLOOD N, for the bench (a no-op outside FLOOD_BENCH builds)
 #include "settings.h"
 #include "wigle_up.h"      // WIGLEKEY, from the flasher page
-#include "encounters.h"    // ENCOUNTER <n>, for the bench
-#include "crowd_bench.h"
 #include "blackbox.h"    // BLACKBOX dumps it
-#include "pet.h"         // YETI DISCO / YETI FLOSS
 #include "ota_core.h"    // VERTEST, on bench builds
 #include "frame_push.h"  // PUSH, the frame-push switch
 #include "fast_sprite.h" // FAST, the sprite fast-path switch
 #include "ui_clear.h"    // PACE, the mascot step clock
 #include "draw_band.h"   // BAND, the 3.5in row gate
-#include "squachy.h"     // TEMPO, his durations
 #if defined(BENCH_TOOLS) && SQUACH_MESH
 #include "meshtalk.h"    // SQUAD JOIN / SAY / TEXT / EMOTE, for testing the phone app
 #endif
@@ -77,17 +73,8 @@ extern volatile bool g_benchUpdateStop;
 extern volatile bool g_consoleInvert;
 extern volatile bool g_consoleAdc;
 extern volatile bool g_consoleXyzzy;
-extern volatile bool g_consoleLegend;
 extern volatile uint8_t g_consoleHeadsUp;
-extern volatile bool g_consoleClippy;
-extern volatile bool g_consoleToaster;
-extern volatile bool g_consoleBall;
 extern volatile bool g_consoleRing;
-extern volatile bool g_consoleMeaty;
-extern volatile bool g_consoleAlley;
-extern volatile bool g_consolePet;
-extern volatile bool g_consoleJail;
-extern volatile bool g_consoleFree;
 #if SQW_TRACKBALL
 // TBALL: the T-Deck trackball's edges on the console, on or off; TBALL n:
 // how many edges make one step (main.cpp, smallKeysRead).
@@ -111,9 +98,6 @@ extern volatile uint8_t  g_devTypeAt, g_devTypeN;
 #if defined(CARDPUTER_ADV)
 extern volatile int8_t g_consoleExt;
 #endif
-extern volatile bool g_consoleOutfitSet;
-extern volatile bool g_consoleAura;
-extern volatile int8_t g_consoleOutfit;
 extern volatile bool g_consolePins;
 extern volatile bool g_consoleI2c;
 extern volatile bool g_consoleWatchTest;
@@ -730,7 +714,6 @@ void pollSerial() {
             continue;
         }
 #endif
-        if (strcasecmp(line, "LEGEND") == 0) { g_consoleLegend = true; continue; }
 #if defined(MEOWKIT)
         // MEOW: the MeowKit's expander and power chip, read back (bring-up).
         if (strcasecmp(line, "MEOW") == 0) { MeowKit::report(); continue; }
@@ -755,34 +738,6 @@ void pollSerial() {
         if (strcasecmp(line, "EXT OFF") == 0) { g_consoleExt = 0; continue; }
         if (strcasecmp(line, "EXT ROT") == 0) { g_consoleExt = 2; continue; }
 #endif
-        if (strcasecmp(line, "CLIPPY") == 0) { g_consoleClippy = true; continue; }
-        // The yeti pet's dances, on demand: now if he is there, else he comes on.
-        if (strcasecmp(line, "YETI DISCO") == 0) { Pet::yetiDance(0); Serial.println("[yeti] disco"); continue; }
-        if (strcasecmp(line, "YETI FLOSS") == 0) { Pet::yetiDance(1); Serial.println("[yeti] floss"); continue; }
-        if (strcasecmp(line, "TOASTER") == 0) { g_consoleToaster = true; continue; }
-        // MOTHMAN LOCK: find him again, from the red eyes in the treeline.
-        if (strcasecmp(line, "MOTHMAN LOCK") == 0) {
-            Serial.println(Squachy::relockMothman()
-                ? "[mothman] locked: tap the red eyes in Fireflies"
-                : "[mothman] could not save discovery reset");
-            continue;
-        }
-        // MEATY unlocks him; MEATY IGLOO / DOG / SHAKE / SPLIT / DANCE, his shapes on demand.
-        if (strcasecmp(line, "MEATY") == 0) { g_consoleMeaty = true; continue; }
-        if (strcasecmp(line, "ALLEY") == 0) { g_consoleAlley = true; continue; }
-        if (strncasecmp(line, "MEATY ", 8) == 0) {
-            const char* w = line + 8;
-            // MEATY LOCK: take him back, so the igloo can be knocked on again.
-            // A board with the master unlock gets him back at the next boot.
-            if (strcasecmp(w, "LOCK") == 0) { Squachy::relockMeaty(); Serial.println("[meaty] locked: knock on the SNOWFALL igloo"); continue; }
-            const int8_t k = strcasecmp(w, "IGLOO") == 0 ? 0 : strcasecmp(w, "DOG") == 0 ? 1 : strcasecmp(w, "SHAKE") == 0 ? 2 : strcasecmp(w, "SPLIT") == 0 ? 3 : strcasecmp(w, "DANCE") == 0 ? 4 :
-                             strcasecmp(w, "WAVE") == 0 ? 5 : strcasecmp(w, "SHRUG") == 0 ? 6 : strcasecmp(w, "HIPS") == 0 ? 7 :
-                             strcasecmp(w, "SCRATCH") == 0 ? 8 : strcasecmp(w, "POINT") == 0 ? 9 : -1;
-            if (k >= 0) { Pet::meatyAct(k); Serial.printf("[meaty] %s (if he is the pet on screen)\n", w); }
-            else Serial.println("[meaty] MEATY IGLOO | DOG | SHAKE | SPLIT | DANCE | WAVE | SHRUG | HIPS | SCRATCH | POINT");
-            continue;
-        }
-        if (strcasecmp(line, "BALL") == 0)    { g_consoleBall = true; continue; }
         if (strcasecmp(line, "RING") == 0)    { g_consoleRing = true; continue; }
 #if SQW_RING
         if (strncasecmp(line, "RING NAME ", 10) == 0) {
@@ -791,12 +746,7 @@ void pollSerial() {
             continue;
         }
 #endif
-        if (strcasecmp(line, "PET") == 0)     { g_consolePet = true; continue; }
-        if (strcasecmp(line, "JAIL") == 0)    { g_consoleJail = true; continue; }
-        if (strcasecmp(line, "FREE") == 0)    { g_consoleFree = true; continue; }
         if (strncasecmp(line, "HEADSUP ", 8) == 0) { g_consoleHeadsUp = (uint8_t)atoi(line + 8); continue; }
-        if (strcasecmp(line, "AURA") == 0)   { g_consoleAura = true; continue; }
-        if (strncasecmp(line, "OUTFIT ", 7) == 0) { g_consoleOutfit = (int8_t)atoi(line + 7); g_consoleOutfitSet = true; continue; }
         if (strcasecmp(line, "PINS") == 0)   { g_consolePins = true; continue; }
         if (strcasecmp(line, "I2C") == 0)    { g_consoleI2c = true; continue; }
         if (strcasecmp(line, "WATCHTEST") == 0) { g_consoleWatchTest = true; continue; }
@@ -846,23 +796,6 @@ void pollSerial() {
         if (strcasecmp(line, "WIGLE") == 0)        { g_consoleGps = 7; continue; }
         if (strcasecmp(line, "WIGLE ALL") == 0)    { g_consoleGps = 8; continue; }
         if (strcasecmp(line, "WIGLE CLEAR") == 0)  { g_consoleGps = 9; continue; }
-        // ENCOUNTER <0-8>, for the bench: that random encounter, now (the
-        // order of Encounters::Kind: DRIFTER GOBLIN ICONS ZOOMIES KAIJU LOST
-        // TWIN ABDUCT ELDER). ENCOUNTER <n> SHINY makes it a shiny.
-        if (strncasecmp(line, "ENCOUNTER ", 10) == 0) {
-            const int k = atoi(line + 10);
-            // ENCOUNTER MISS [1-5]: the die drops and comes to nothing (a 1
-            // bounces off his head). ENCOUNTER FREE puts a free roll's die on
-            // the floor, ENCOUNTER ROLL throws it.
-            if (strncasecmp(line + 10, "MISS", 4) == 0) Encounters::forceMiss((uint8_t)atoi(line + 14));
-            else if (strncasecmp(line + 10, "FREE", 4) == 0) { Encounters::setFree(true); Serial.println("[encounter] a free roll is waiting"); }
-            else if (strncasecmp(line + 10, "ROLL", 4) == 0) Serial.println(uiClearFreeRoll() ? "[encounter] rolling the free one" : "[encounter] no free roll waiting");
-            else if (strncasecmp(line + 10, "PLAY", 4) == 0) uiClearDiePlayNow();   // the waiting die goes over to be booted
-            else if (k >= 0 && k < (int)Encounters::Kind::COUNT) {
-                Encounters::force((Encounters::Kind)k, strcasestr(line, "SHINY") != nullptr);
-            } else Serial.println("[encounter] ENCOUNTER 0-9: DRIFTER GOBLIN ICONS ZOOMIES KAIJU LOST TWIN ABDUCT ELDER MIMIC");
-            continue;
-        }
         // WIGLEKEY <WiGLE's "Encoded for use" value>, from the flasher page:
         // the key for UPLOAD NOW. WIGLEKEY CLEAR forgets it. Never echoed.
         if (strncasecmp(line, "WIGLEKEY", 8) == 0) {
@@ -990,16 +923,6 @@ void pollSerial() {
             if (strncasecmp(arg, "ON", 2) == 0)       DrawBand::setEnabled(true);
             else if (strncasecmp(arg, "OFF", 3) == 0) DrawBand::setEnabled(false);
             Serial.printf("[band] row gate %s\n", DrawBand::enabled() ? "on" : "off (whole screen, both passes)");
-        } else if (strncasecmp(line, "TEMPO", 5) == 0) {
-            // TEMPO P: every one of Squachy's durations at P percent, kept.
-            const char* arg = line + 5;
-            while (*arg == ' ') arg++;
-            if (*arg >= '0' && *arg <= '9') {
-                Settings::setMascotTempoPct((uint8_t)strtoul(arg, nullptr, 10));
-                Squachy::setTempo(Settings::mascotTempoPct());
-            }
-            Serial.printf("[tempo] Squachy at %u%% -- a 2 s mood lasts %lu ms\n",
-                          (unsigned)Settings::mascotTempoPct(), (unsigned long)(2000UL * Settings::mascotTempoPct() / 100));
         } else if (strncasecmp(line, "PACE", 4) == 0) {
             // PACE N: the mascot steps every N ms from now on (this boot).
             // PACE alone reports. For choosing the number by eye.

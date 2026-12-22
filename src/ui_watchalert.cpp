@@ -2,7 +2,6 @@
 #include "ui_watchalert.h"
 #include "theme.h"
 #include "privacy.h"
-#include "squachy.h"
 #include <Arduino.h>
 #include <stdio.h>
 #include <string.h>
@@ -235,9 +234,6 @@ void drawOperator(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, int hin
         fitPrint(t, x0, 28, v.label, cw, 1, (uint16_t)0xB7F5, false);
         if (v.haveRssi) trendLine(t, x0, 40, v, g3, false, cw);
         (void)advance; (void)hintY;
-        Squachy::setHeadset(true);
-        Squachy::drawWaving(t, x0 + cw / 2, bandBot - 2, now, 0.55f, nullptr, false, 0, false);
-        Squachy::setHeadset(false);
         return;
     }
     const bool wide = w >= 300;
@@ -267,9 +263,6 @@ void drawOperator(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, int hin
     const float sc = (float)sh / 60.0f;
     const int feet = rcy + (int)(26.5f * sc);
     (void)advance;
-    Squachy::setHeadset(true);
-    Squachy::drawWaving(t, sx, feet, now, sc, s_line, now - s_lineAt < 2500, 0, false);
-    Squachy::setHeadset(false);
     headline(t, rcx, bandBot + 2, "LOCKED ON", g3);
 
     // Beside the headline: what it is and how strong, then which way.

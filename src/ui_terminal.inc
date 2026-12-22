@@ -91,6 +91,16 @@ bool     s_tmDetOn = false;
 uint8_t  s_tmDetMac[6];
 bool     s_tmOpenReq = false;
 uint8_t  s_tmOpenMac[6];
+// COUNTS filter: tapping a category shows only that category in the LOG.
+bool     s_tmCountFilterOn = false;
+DetectionType s_tmCountFilterCol = DetectionType::COUNT;
+TmRect   s_tmCountAll{ 0, 0, 0, 0 };
+TmRect   s_tmCountRowRect[MAX_COUNTER_TYPES];
+DetectionType s_tmCountRowCol[MAX_COUNTER_TYPES];
+uint8_t  s_tmCountRows = 0;
+bool tmMatchesFilter(const Detection& d) {
+    return !s_tmCountFilterOn || uiClearColumnHolds(s_tmCountFilterCol, d.type);
+}
 
 // The order. TIME going forward is the live log (hangs from the newest, at the
 // bottom); every other order reads from the top. Kept until a restart.
@@ -212,19 +222,19 @@ void tmBars(TFT_eSPI& t, int x, int y, int8_t rssi, uint16_t on, uint16_t off, i
 }
 
 // The log in display order, top to bottom, as logAt() indices (0 = newest).
-// Ties keep the time order. Sixty-four rows: an insertion sort is plenty.
-void tmOrder(const DetectionEngine& eng, int n, uint8_t* ord) {
-    for (int k = 0; k < n; k++) ord[k] = (uint8_t)(n - 1 - k);   // oldest first
+// base holds the matching rows newest first. Ties keep the time order.
+void tmOrder(const DetectionEngine& eng, int n, const uint8_t* base, uint8_t* ord) {
+    for (int k = 0; k < n; k++) ord[k] = base[n - 1 - k];   // oldest first
     if (s_tmSort == TM_S_TIME) {
-        if (s_tmDir < 0) for (int k = 0; k < n; k++) ord[k] = (uint8_t)k;
+        if (s_tmDir < 0) for (int k = 0; k < n; k++) ord[k] = base[k];
         return;
     }
     char nm[TM_LOG_MAX][10];
     if (s_tmSort == TM_S_DEV)
-        for (int i = 0; i < n; i++) {
+        for (int k = 0; k < n; k++) {
             char b[24] = "";
-            if (const Detection* d = eng.logAt((uint8_t)i)) tmName(*d, b, sizeof b);
-            snprintf(nm[i], sizeof nm[i], "%s", b);
+            if (const Detection* d = eng.logAt(base[k])) tmName(*d, b, sizeof b);
+            snprintf(nm[base[k]], sizeof nm[base[k]], "%s", b);
         }
     auto before = [&](uint8_t a, uint8_t b) {
         const Detection* A = eng.logAt(a);
@@ -296,21 +306,33 @@ void tmLog(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, TmRect r, cons
         }
     }
 
-    const int n = eng.logCount() > TM_LOG_MAX ? TM_LOG_MAX : eng.logCount();
-    // A sorted view is worked out again when a row arrives, the sort or its
-    // direction changes, or a quarter second passes (a strength or a name
-    // moving): not every frame, where sorted by DEV it was 64 names and an
-    // insertion sort of string compares. Time order is free and never cached.
+    // Newest matching rows first, up to the display cap. The COUNTS filter
+    // narrows this list to one category when one is picked.
+    uint8_t base[TM_LOG_MAX];
+    int n = 0;
+    for (uint8_t i = 0; i < eng.logCount() && n < TM_LOG_MAX; i++) {
+        const Detection* d = eng.logAt(i);
+        if (d && tmMatchesFilter(*d)) base[n++] = i;
+    }
+    // A sorted view is worked out again when a row arrives, the sort, its
+    // direction or the filter changes, or a quarter second passes (a strength
+    // or a name moving): not every frame, where sorted by DEV it was 64 names
+    // and an insertion sort of string compares. Time order is free.
     static uint8_t  s_ord[TM_LOG_MAX];
     static int      s_ordN = -1;
     static uint32_t s_ordTotal = 0, s_ordAt = 0;
     static uint8_t  s_ordSort = 0;
     static int8_t   s_ordDir = 0;
+    static uint8_t  s_ordFOn = 0;
+    static uint8_t  s_ordFCol = 0;
     if (s_tmSort == TM_S_TIME || n != s_ordN || eng.lifetimeTotal() != s_ordTotal ||
-        s_tmSort != s_ordSort || s_tmDir != s_ordDir || now - s_ordAt >= 250) {
-        tmOrder(eng, n, s_ord);
+        s_tmSort != s_ordSort || s_tmDir != s_ordDir ||
+        s_tmCountFilterOn != (s_ordFOn != 0) || (uint8_t)s_tmCountFilterCol != s_ordFCol ||
+        now - s_ordAt >= 250) {
+        tmOrder(eng, n, base, s_ord);
         s_ordN = n; s_ordTotal = eng.lifetimeTotal(); s_ordAt = now;
         s_ordSort = s_tmSort; s_ordDir = s_tmDir;
+        s_ordFOn = s_tmCountFilterOn ? 1 : 0; s_ordFCol = (uint8_t)s_tmCountFilterCol;
     }
     const uint8_t* ord = s_ord;
     int vis = (r.h - top + 1 - foot) / RH;
@@ -468,18 +490,29 @@ void tmCounts(TFT_eSPI& t, const DetectionEngine& eng, TmRect r, const TmTheme& 
         for (uint8_t j = i; j > 0 && cnt[ord[j]] > cnt[ord[j - 1]]; j--) { const uint8_t s = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = s; }
     char b[8];
     int y = r.y + 1;
-    tmText(t, "ALL", r.x + 1, y, T.FGD);
+    const bool allSel = !s_tmCountFilterOn;
+    if (!allSel) t.fillRect(r.x, y - 1, r.w, 10, T.ZEB);
+    tmText(t, "ALL", r.x + 1, y, allSel ? T.FG : T.FGM);
     snprintf(b, sizeof b, "%u", (unsigned)eng.logCount());
     tmText(t, b, r.x + r.w - 1, y, T.FG, true);
+    s_tmCountAll = { (int16_t)r.x, (int16_t)(y - 1), (int16_t)r.w, 10 };
     y += 10;
     t.drawFastHLine(r.x, y, r.w, T.LO);
     y += 3;
+    s_tmCountRows = 0;
     for (uint8_t k = 0; k < nc && y + 8 <= r.y + r.h; k++) {
         const uint8_t i = ord[k];
-        if (k & 1) t.fillRect(r.x, y - 1, r.w, 9, T.ZEB);
-        tmText(t, counterLabel(cols[i]), r.x + 1, y, cnt[i] ? Theme::colorFor(cols[i]) : T.LO);
+        const bool sel = s_tmCountFilterOn && s_tmCountFilterCol == cols[i];
+        if (sel) t.fillRect(r.x, y - 1, r.w, 9, T.HI);
+        else if (k & 1) t.fillRect(r.x, y - 1, r.w, 9, T.ZEB);
+        tmText(t, counterLabel(cols[i]), r.x + 1, y, sel ? Theme::BLACK : (cnt[i] ? Theme::colorFor(cols[i]) : T.LO));
         snprintf(b, sizeof b, "%u", (unsigned)cnt[i]);
-        tmText(t, b, r.x + r.w - 1, y, cnt[i] ? T.FG : T.LO, true);
+        tmText(t, b, r.x + r.w - 1, y, sel ? Theme::BLACK : (cnt[i] ? T.FG : T.LO), true);
+        if (s_tmCountRows < MAX_COUNTER_TYPES) {
+            s_tmCountRowRect[s_tmCountRows] = { (int16_t)r.x, (int16_t)(y - 1), (int16_t)r.w, 9 };
+            s_tmCountRowCol[s_tmCountRows] = cols[i];
+            s_tmCountRows++;
+        }
         y += 9;
     }
 }
@@ -636,7 +669,7 @@ bool uiTerminalWindowAt(int x, int y) {
 // one: drag the log to scroll it, tap a row to pick it (again to let go), tap
 // the arrows / track / NOW pill, tap any window to bring its title up.
 bool uiTerminalTouch(int x, int y, bool valid, bool justDown, uint32_t now) {
-    static bool own = false, dragged = false, done = false, inBody = false, onDet = false, onHdr = false;
+    static bool own = false, dragged = false, done = false, inBody = false, onDet = false, onHdr = false, onCounts = false;
     static int  startY = 0, lastX = 0, lastY = 0;
     static int  startScroll = 0;
     auto setScroll = [](int v) {
@@ -651,11 +684,12 @@ bool uiTerminalTouch(int x, int y, bool valid, bool justDown, uint32_t now) {
         int which = -1;
         for (int i = 0; i < 4; i++) if (s_tmWin[i].in(x, y)) { which = i; break; }
         if (which < 0) return false;
-        own = true; dragged = false; done = false; onHdr = false;
+        own = true; dragged = false; done = false; onHdr = false; onCounts = false;
         startY = lastY = y; lastX = x; startScroll = s_tmScroll;
         s_tmFocus = (uint8_t)which;
         inBody = which == 0 && s_tmBody.in(x, y);
         onDet  = which == 3 && s_tmDetOn;
+        onCounts = which == 2;
         if (which == 0) {
             const int page = s_tmVis > 1 ? s_tmVis - 1 : 1;
             const int up = tmLive() ? 1 : -1;   // live counts up from the bottom, sorted down from the top
@@ -699,7 +733,31 @@ bool uiTerminalTouch(int x, int y, bool valid, bool justDown, uint32_t now) {
         s_tmSortAt = now ? now : 1;
         return true;
     }
-    if (!dragged && !done && onDet && s_tmWin[3].in(lastX, lastY)) {
+    if (!dragged && !done && onCounts && s_tmWin[2].in(lastX, lastY)) {
+        // A COUNTS row is a filter toggle: ALL clears it, a category shows
+        // only that category in LOG; tapping the same category again clears.
+        bool changed = false;
+        if (s_tmCountAll.in(lastX, lastY)) {
+            if (s_tmCountFilterOn) { s_tmCountFilterOn = false; changed = true; }
+        } else {
+            for (uint8_t i = 0; i < s_tmCountRows; i++) {
+                if (!s_tmCountRowRect[i].in(lastX, lastY)) continue;
+                if (s_tmCountFilterOn && s_tmCountFilterCol == s_tmCountRowCol[i]) {
+                    s_tmCountFilterOn = false;
+                } else {
+                    s_tmCountFilterOn = true;
+                    s_tmCountFilterCol = s_tmCountRowCol[i];
+                }
+                changed = true;
+                break;
+            }
+        }
+        if (changed) {
+            s_tmSelOn = false;
+            s_tmScroll = 0; s_tmNew = 0;
+            s_tmSortAt = now ? now : 1;
+        }
+    } else if (!dragged && !done && onDet && s_tmWin[3].in(lastX, lastY)) {
         memcpy(s_tmOpenMac, s_tmDetMac, 6);
         s_tmOpenReq = true;
     } else if (!dragged && !done && inBody) {

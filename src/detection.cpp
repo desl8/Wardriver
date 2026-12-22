@@ -73,7 +73,6 @@ static void logOwner(const Detection& det, uint8_t st, uint8_t frame) {
 #endif
 #if SQUACH_MESH
 #include "squachmesh.h"
-#include "squachy.h"
 #include "settings.h"
 #endif
 #if SQW_BLE && !defined(TAB5)   // the P4 has no controller of its own, so no esp_bt.h
@@ -2676,7 +2675,7 @@ int8_t DetectionEngine::watchRssiAt(uint8_t idx) const {
     return _watchRssiHist[slot];
 }
 
-void DetectionEngine::huntBle(const uint8_t* mac, const char* name, uint8_t rawKind) {
+void DetectionEngine::huntBle(const uint8_t* mac, const char* name, uint8_t rawKind, DetectionType type) {
     // The scan callback reads these on the other core: the hunt is off while
     // the new target is written, and on only once it is all there, so an
     // advert from the old target cannot stamp the new hunt's last reading.
@@ -2687,19 +2686,21 @@ void DetectionEngine::huntBle(const uint8_t* mac, const char* name, uint8_t rawK
     std::atomic_signal_fence(std::memory_order_seq_cst);
     _swapReady = false;    // an offer about the old target, raised mid-switch
     _huntKind = WatchKind::BLE;
+    _huntType = type;
     strncpy(_huntLabel, (name && name[0]) ? name : "Unnamed device", sizeof(_huntLabel) - 1);
     _huntLabel[sizeof(_huntLabel) - 1] = 0;
     _huntRssiHead = _huntRssiCount = 0;
     _huntRssiLastMs = 0;
 }
 
-void DetectionEngine::huntWifi(const uint8_t* bssid, const char* ssid) {
+void DetectionEngine::huntWifi(const uint8_t* bssid, const char* ssid, DetectionType type) {
     _huntKind = WatchKind::NONE;
     std::atomic_signal_fence(std::memory_order_seq_cst);
     huntSwapReset(0);
     memcpy(_huntMac, bssid, 6);
     std::atomic_signal_fence(std::memory_order_seq_cst);
     _huntKind = WatchKind::WIFI;
+    _huntType = type;
     strncpy(_huntLabel, (ssid && ssid[0]) ? ssid : "(hidden)", sizeof(_huntLabel) - 1);
     _huntLabel[sizeof(_huntLabel) - 1] = 0;
     _huntRssiHead = _huntRssiCount = 0;
@@ -2709,6 +2710,7 @@ void DetectionEngine::huntWifi(const uint8_t* bssid, const char* ssid) {
 void DetectionEngine::clearHunt() {
     huntSwapReset(0);
     _huntKind = WatchKind::NONE;
+    _huntType = DetectionType::UNKNOWN;
     _huntRssiHead = _huntRssiCount = 0;
 }
 

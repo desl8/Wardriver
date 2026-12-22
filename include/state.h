@@ -265,7 +265,9 @@ enum class AppState : uint8_t {
 #if defined(WIO_TRACKER_L2_PRO)
     LORA_TEXT        = 44, // touch editor for the handheld radio pages
 #endif
-    CRYPTID_GUIDE    = 43  // CRYPTID FIELD GUIDE, from Settings: Mothman's page. See ui_cryptid_guide.h.
+    CRYPTID_GUIDE    = 43, // CRYPTID FIELD GUIDE, from Settings: Mothman's page. See ui_cryptid_guide.h.
+    ALERT_FILTER     = 45, // ALERT FILTER: presets + per-category alert switches. See ui_alertfilter.h.
+    SENSE_WIFI       = 46  // the WiFi picker shown when HUMAN SENSING opens. See ui_sense_wifi.h.
 };
 
 enum class ButtonId : uint8_t {

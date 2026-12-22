@@ -4,13 +4,10 @@
 #include "info_card.h"
 #include "frame_prof.h"
 #include "caustic_tile.h"
-#include "lil_guy.h"
 #include "detection.h"
 #include "bangers_font.h"
-#include "squachy.h"
 #include "settings.h"
 #include "security.h"
-#include "alley_bg.h"
 #include <new>
 #include <type_traits>
 
@@ -213,6 +210,19 @@ static const int ROTATE_ICON_W = Theme::TITLE_ICON_W;
 static const int ROTATE_HIT_W  = 55;
 static const int ROTATE_HIT_H  = 50;
 
+// Shown in the rotate icon's place while rotation is locked: the icon stays
+// visible so a hold on it can unlock it again.
+static void drawRotateLockedIcon(TFT_eSPI& t, int w, int barH) {
+    int x0 = w - ROTATE_ICON_W;
+    t.fillRect(x0, 0, ROTATE_ICON_W, barH, BG);
+    const int cx = x0 + ROTATE_ICON_W / 2, cy = barH / 2;
+    t.drawFastHLine(cx - 3, cy - 4, 6, AMBER);
+    t.drawFastVLine(cx - 3, cy - 4, 3, AMBER);
+    t.drawFastVLine(cx + 2, cy - 4, 3, AMBER);
+    t.fillRect(cx - 5, cy - 1, 10, 7, AMBER);
+    t.drawPixel(cx, cy + 2, BG);
+}
+
 static void drawRotateIcon(TFT_eSPI& t, int w, int barH) {
     int x0 = w - ROTATE_ICON_W;
     t.fillRect(x0, 0, ROTATE_ICON_W, barH, BG);
@@ -301,8 +311,9 @@ static const int LOCK_ICON_W = 26;
 static const int LOCK_HIT_W   = 44;
 
 // Same condition drawTitleBar uses to decide whether the rotate icon is up.
+// It stays up while locked so the hold-to-unlock gesture still has a target.
 static bool rotateShown() {
-    return s_rotateIconVisible && !Settings::rotationLocked();
+    return s_rotateIconVisible;
 }
 // Left edge of the padlock's own icon box.
 static int lockIconX(int w) {
@@ -457,23 +468,14 @@ void drawTitleBar(TFT_eSPI& t, const char* title) {
     (void)title;
     int w = t.width();
     drawSettingsIcon(t, ICON_BOX_H);
-    // Gone when rotation is locked, not just on AWOK. It used to keep
-    // drawing while locked, on the reasoning that leaving the control
-    // visible shows the switch exists -- but the tap handler has always
-    // been gated on the same flag, so what it actually showed was a button
-    // that does nothing. A visible inert control reads as a bug, not as a
-    // setting; the switch is in SETTINGS > ROTATION LOCK, which is where it
-    // was turned on in the first place.
-    const bool show = s_rotateIconVisible && !Settings::rotationLocked();
-    if (show) {
-        drawRotateIcon(t, w, ICON_BOX_H);
+    // The rotate button stays drawn while rotation is locked, as a padlock:
+    // holding it toggles the lock, so it must remain a target.
+    if (s_rotateIconVisible) {
+        if (Settings::rotationLocked()) drawRotateLockedIcon(t, w, ICON_BOX_H);
+        else                            drawRotateIcon(t, w, ICON_BOX_H);
         s_rotateIconDrawn = true;
     } else if (s_rotateIconDrawn) {
-        // Clear exactly once, on the transition. Doing it unconditionally
-        // would stamp a BG rectangle into the top-right corner on AWOK,
-        // where the icon has never been drawn and the background currently
-        // shows through -- a regression on the one board that already had
-        // this right.
+        // Clear once on the transition on boards that never show it (AWOK).
         t.fillRect(w - ROTATE_ICON_W, 0, ROTATE_ICON_W, ICON_BOX_H, BG);
         s_rotateIconDrawn = false;
     }
@@ -934,13 +936,8 @@ void drawButtonBar(TFT_eSPI& t, ButtonId highlighted, ButtonBarMode mode) {
     }
     drawButton(t, g.x[0], g.y, g.w[0], g.h, "[ SCAN ]", highlighted == ButtonId::SCAN);
     drawButton(t, g.x[1], g.y, g.w[1], g.h, "[ LOG ]",  highlighted == ButtonId::LOG);
-#if defined(STICKS3)
-    // On the StickS3 that slot opens FOB MODE, the keychain screen.
-    drawButton(t, g.x[2], g.y, g.w[2], g.h, mode == ButtonBarMode::LOG ? "[ CLR ]" : "[ FOB ]",
-#else
-    // MODE: the main screen, the desk and TERMINAL MODE in turn (main.cpp).
-    drawButton(t, g.x[2], g.y, g.w[2], g.h, mode == ButtonBarMode::LOG ? "[ CLR ]" : "[ MODE ]",
-#endif
+    // SENSE opens HUMAN SENSING (main.cpp); LOG keeps its own CLR slot.
+    drawButton(t, g.x[2], g.y, g.w[2], g.h, mode == ButtonBarMode::LOG ? "[ CLR ]" : "[ SENSE ]",
                highlighted == ButtonId::CLR);
 }
 
@@ -1286,7 +1283,7 @@ void drawDigitalRain(TFT_eSPI& t, uint32_t now, int yStart, int yEnd, bool advan
     // Per column, not per cell -- his footprint is one comparison against
     // each column's x.
     int sqCx = 0, sqHalf = 0, sqTop = 0, sqBot = 0;
-    const bool sqHere = Squachy::lastFootprint(sqCx, sqHalf, sqTop, sqBot);
+    const bool sqHere = false;
 
     // The red glyph: which column carries it, when it started, when the next.
     // Picked from the columns whose heads have just come in at the top, the
@@ -1545,7 +1542,6 @@ static const int EYE_CATCH_MIN_R = 26;
 // Knock on the lodge door: five taps on the SNOWFALL lodge, same count and
 // same window as the moon. Declared here because drawSnowfall sits earlier in
 // the file than backgroundTap(), which is what consumes them.
-static void publishLilGuy(int x, int baseY, int w, int h, uint32_t now);
 static void publishLodge(int cx, int ridgeY, uint32_t now);
 uint8_t lodgeKnocks();
 static void publishBigEye(int cx, int cy, int r, int8_t slot, uint32_t now);
@@ -2549,38 +2545,6 @@ static void drawBorisAt(TFT_eSPI& t, int x, int y, uint32_t now, float scale, bo
     t.fillRoundRect(x + S(6), y + S(19), S(9), S(5), S(2), furL);
 }
 
-// The lil guy, walking the same line the Mowin' Man does. He was drawn for a
-// background that got shelved, and this is the whole of him that survived --
-// eight frames of a walk cycle in flash (see lil_guy.h) and a cameo once every
-// five minutes.
-//
-// Two device pixels per art pixel, drawn as fillRect: at 10x10 art that is at
-// most a hundred small fills, and only while he is actually on screen. The
-// frame comes off the clock rather than off a frame counter, because 80 ms is
-// slower than this board's own frame time and a counter would run him at
-// whatever speed the rest of the scene happened to be managing.
-void drawLilGuy(TFT_eSPI& t, int x, int baseY, uint32_t now, uint8_t scale, bool flip) {
-    static const uint16_t PAL[4] = { 0, 0, 0, 0 };
-    (void)PAL;
-    const uint16_t hair = (uint16_t)0x07FE;
-    const uint16_t skin = (uint16_t)0xFE9E;
-    const uint16_t body = (uint16_t)0xBB3F;
-    const uint8_t  f    = (uint8_t)((now / 80u) % LILGUY_FRAMES);
-    const int      s    = scale ? scale : 2;
-    const int      top  = baseY - LILGUY_H * s;
-    for (uint8_t y = 0; y < LILGUY_H; y++) {
-        const uint32_t row = LILGUY[f * LILGUY_H + y];
-        for (uint8_t xx = 0; xx < LILGUY_W; xx++) {
-            const uint8_t c = (uint8_t)((row >> (xx * 2)) & 3u);
-            if (!c) continue;
-            // The art faces right, so travelling left is the mirrored column.
-            const uint8_t dx = flip ? (uint8_t)(LILGUY_W - 1 - xx) : xx;
-            t.fillRect(x + dx * s, top + y * s, s, s,
-                       (c == 1) ? hair : (c == 2) ? skin : body);
-        }
-    }
-}
-
 // Mowin' Man, from the module of the same name -- a small figure who walks
 // the bottom edge pushing a mower. The original mowed the desktop; there
 // is no desktop here, so he mows a strip of grass that grows back behind
@@ -2926,7 +2890,6 @@ void drawFlyingToasters(TFT_eSPI& t, uint32_t now, int yStart, int yEnd) {
         // standing -- he decides for himself whether it is close enough
         // to duck, and rate-limits his own reaction, so firing this for
         // every toaster on every frame costs a couple of compares.
-        Squachy::toasterNear((int)tx[i], (int)ty[i]);
         drawToasterAt(t, (int)tx[i], (int)ty[i], now, tcol[i], tscale[i]);
         if (tcol[i] != goldCol && tx[i] >= 0.0f && tx[i] + 44.0f * tscale[i] <= (float)w)
             publishFlockToaster(i, (int)tx[i] + (int)(22.0f * tscale[i]), (int)ty[i] + (int)(15.0f * tscale[i]),
@@ -3041,41 +3004,6 @@ void drawFlyingToasters(TFT_eSPI& t, uint32_t now, int yStart, int yEnd) {
         }
     }
 
-    // ---- the lil guy -----------------------------------------------------
-    // Same ground line as the mower, on his own five-minute clock, and
-    // deliberately not synchronised with him: they can overlap, and the one
-    // time they do is worth more than either of them alone.
-    //
-    // 1 art pixel per animation frame is the classic walk speed, which at two
-    // device pixels an art pixel and 80 ms a frame is 25 px a second -- about
-    // fourteen seconds to cross. He is off screen for the other four and
-    // three quarter minutes.
-    {
-        if (!lgNext) lgNext = now + 20000u;          // first one soon after boot
-        if (!lgLive && mmLive && now >= lgNext) {
-            // Mowin' Man has the line. Same deal in reverse -- wait rather
-            // than skip a whole five minute cycle.
-            lgNext = now + 5000u;
-        } else if (!lgLive && now >= lgNext) {
-            lgLive = true;
-            lgX = -(float)(LILGUY_W * 2) - 4.0f;
-            lgLast = now;
-        }
-        if (lgLive) {
-            uint32_t ld = now - lgLast;
-            if (ld > 200u) ld = 200u;
-            lgLast = now;
-            lgX += 0.025f * (float)ld;               // 25 px a second
-            const int gBase2 = (s_bgFloor > yStart && s_bgFloor <= yEnd)
-                               ? s_bgFloor - 1 : yEnd - 1;
-            drawLilGuy(t, (int)lgX, gBase2, now, 2);
-            publishLilGuy((int)lgX, gBase2, LILGUY_W * 2, LILGUY_H * 2, now);
-            if (lgX > (float)(w + 8)) {
-                lgLive = false;
-                lgNext = now + 300000u;              // once every five minutes
-            }
-        }
-    }
 }
 
 // Ordered dither, so a gradient survives the frame buffer.
@@ -4625,7 +4553,7 @@ void drawFireflies(TFT_eSPI& t, uint32_t now, int yStart, int yEnd) {
             s_ffEyesStart = 0;
             s_ffEyesAt = now + (uint32_t)random(9000, 16000);
         } else if (age < 2350u || age >= 2500u) {
-            const bool found = Squachy::mothmanUnlocked();
+            const bool found = true;
             s_ffEyesY = horizon - 9;
             for (int side : {-1, 1}) {
                 const int x = s_ffEyesX + 5 * side;
@@ -4969,9 +4897,8 @@ bool stillBackdrop(TFT_eSPI& t) {
     return true;
 }
 
-void drawAlley(TFT_eSPI& t, uint32_t now, int yStart, int yEnd, bool advance) {
-    if (!AlleyBg::draw(t, now, yStart, yEnd)) drawDigitalRain(t, now, yStart, yEnd, advance);
-}
+
+void drawAlley(TFT_eSPI&, uint32_t, int, int, bool) {}
 
 void drawActiveBackground(TFT_eSPI& t, uint32_t now, int yStart, int yEnd,
                           const DetectionEngine& eng, bool advance) {
@@ -5008,7 +4935,6 @@ void drawActiveBackground(TFT_eSPI& t, uint32_t now, int yStart, int yEnd,
         case Settings::Background::SNOWFALL:   drawSnowfall(t, now, yStart, yEnd); break;
         case Settings::Background::SPECTRUM:   drawGibson(t, now, yStart, yEnd, eng); break;
         case Settings::Background::SYNTHWAVE:  drawSynthwave(t, now, yStart, yEnd); break;
-        case Settings::Background::ALLEY:      drawAlley(t, now, yStart, yEnd, advance); break;
         // Still a fill, not a skip. Every screen that draws a backdrop
         // relies on it to erase the previous frame -- Squachy, the pet and
         // the counters all stopped clearing their own footprints once the
@@ -5194,19 +5120,8 @@ void setOwlAsks(bool on) { s_owlAsks = on; }
 // as the lodge and the starfield eye: the drawing code publishes a box each
 // frame, backgroundTap() tests it, and the staleness check means a tap can
 // only land while he is actually on screen.
-static int      s_lilX = 0, s_lilY = 0, s_lilW = 0, s_lilH = 0;
-static uint32_t s_lilAt = 0;
-static bool     s_lilPending = false;
 
-static void publishLilGuy(int x, int baseY, int w, int h, uint32_t now) {
-    s_lilX = x; s_lilY = baseY - h; s_lilW = w; s_lilH = h; s_lilAt = now;
-}
-
-bool consumePetUnlock() {
-    if (!s_lilPending) return false;
-    s_lilPending = false;
-    return true;
-}
+bool consumePetUnlock() { return false; }
 
 static void publishLodge(int cx, int ridgeY, uint32_t now) {
     s_lodgeHitX = cx; s_lodgeHitY = ridgeY; s_lodgeAt = now;
@@ -5261,21 +5176,6 @@ bool mothmanEyesTap(int x, int y, uint32_t now) {
 }
 
 bool backgroundTap(int x, int y, uint32_t now) {
-    // Neo's deja vu cat (TH3 0N3), where she walks out past him: ALLEY CAT's door.
-    if (Squachy::t3CatTap(x, y, now)) return true;
-    // The lil guy, while he is crossing. Generous by a few pixels each way
-    // on purpose -- he is twenty pixels square and moving, which is a much
-    // harder target than a lodge that stays still, and this is the EARNED
-    // route to the pet rather than a secret meant to resist being found.
-    if (s_lilAt && (now - s_lilAt) <= 250) {
-        const int m = 6;
-        if (x >= s_lilX - m && x <= s_lilX + s_lilW + m &&
-            y >= s_lilY - m && y <= s_lilY + s_lilH + m) {
-            s_lilPending = true;
-            s_lilAt = 0;                          // caught: one tap is enough
-            return true;
-        }
-    }
     // The Starfield eye, while it is close. Circle hit test on the sphere it
     // actually draws -- no generous margin, the way the gold toaster's box
     // was tightened: this one is a big target already, and the whole point of
@@ -5356,7 +5256,7 @@ bool backgroundTap(int x, int y, uint32_t now) {
 
     // Three knocks on the igloo in the snow. A box again: it is a building
     // too, and a small one, so a few pixels of slack round it.
-    if (s_iglooAt && (now - s_iglooAt) <= 250 && !Squachy::meatyUnlocked()) {
+    if (s_iglooAt && (now - s_iglooAt) <= 250) {
         const int idx = x - s_iglooHitX, idy = y - s_iglooHitY;
         if (idx >= -24 && idx <= 24 && idy >= -30 && idy <= 8) {
             if ((now - s_iglooKnockAt) > IGLOO_KNOCK_WINDOW) s_iglooKnocks = 0;
@@ -6791,7 +6691,6 @@ static void snowIgloo(TFT_eSPI& t, int x, int gy, uint32_t now, uint16_t lit, ui
     const int dx = x - 3;
     t.fillRect(dx - 4, gy - 6, 9, 6, (uint16_t)0x18A2);
     t.drawFastHLine(dx - 3, gy - 7, 7, (uint16_t)0x18A2); t.drawFastHLine(dx - 2, gy - 8, 5, (uint16_t)0x18A2);
-    if (Squachy::meatyUnlocked()) return;              // he lives with you now
     // two eyes in the dark, blinking; wider with every knock
     const bool blink = (now % 3700u) < 160;
     const int open = s_iglooKnocks;                      // 0, 1 or 2
@@ -7842,7 +7741,7 @@ void drawSnowfall(TFT_eSPI& t, uint32_t now, int yStart, int yEnd) {
         // waits long for a knock -- and less often once he's yours.
         s_iglooX -= WORLD_SPD * PL_ACT * ds;
         if (s_iglooX < -40.0f) {
-            s_iglooX = Squachy::meatyUnlocked() ? (float)(w + 200 + random(0, 1400)) : (float)(w + 60 + random(0, 240));
+            s_iglooX = (float)(w + 60 + random(0, 240));
             s_iglooKnocks = 0;          // a fresh igloo, and a fresh count
         }
     }
@@ -8058,7 +7957,7 @@ void drawSnowfall(TFT_eSPI& t, uint32_t now, int yStart, int yEnd) {
                     // the way it always did, one branch up.
                     int sqCx = 0, sqHalf = 0, sqTop = 0, sqBot = 0;
                     const bool behindHim =
-                        Squachy::lastFootprint(sqCx, sqHalf, sqTop, sqBot) &&
+                        false &&
                         s_yX > (float)(sqCx - sqHalf - 34) &&
                         s_yX < (float)(sqCx + sqHalf);
                     if (!behindHim) {
@@ -10614,7 +10513,6 @@ void drawInfoPanel(TFT_eSPI& t, int w, int h, uint32_t now,
         drawBangersText(t, px + (pw - tw) / 2, headingY, typeName, VAPOR_PINK, BangersSize::MD);
     }
 
-    Squachy::drawWaving(t, squachyCx, squachyBaseY, now, squachyScale, nullptr, true, squachyWander);
 
     // The large panels set it at size 2, a page of as many lines as fit
     // above the button; everywhere else the size-1 seven it always had.

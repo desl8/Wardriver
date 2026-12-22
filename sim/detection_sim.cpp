@@ -234,21 +234,23 @@ void DetectionEngine::recordWatchRssi(int8_t rssi) {
     if (_watchRssiCount < WATCH_RSSI_CAP) _watchRssiCount++;
 }
 
-void DetectionEngine::huntBle(const uint8_t* mac, const char* name, uint8_t rawKind) {
+void DetectionEngine::huntBle(const uint8_t* mac, const char* name, uint8_t rawKind, DetectionType type) {
     huntSwapReset(rawKind);
     _huntKind = WatchKind::BLE;
+    _huntType = type;
     if (mac) memcpy(_huntMac, mac, 6);
     snprintf(_huntLabel, sizeof(_huntLabel), "%s", name ? name : "");
     _huntRssiCount = 0;
 }
-void DetectionEngine::huntWifi(const uint8_t* bssid, const char* ssid) {
+void DetectionEngine::huntWifi(const uint8_t* bssid, const char* ssid, DetectionType type) {
     huntSwapReset(0);
     _huntKind = WatchKind::WIFI;
+    _huntType = type;
     if (bssid) memcpy(_huntMac, bssid, 6);
     snprintf(_huntLabel, sizeof(_huntLabel), "%s", ssid ? ssid : "");
     _huntRssiCount = 0;
 }
-void DetectionEngine::clearHunt() { huntSwapReset(0); _huntKind = WatchKind::NONE; _huntLabel[0] = 0; _huntRssiCount = 0; }
+void DetectionEngine::clearHunt() { huntSwapReset(0); _huntKind = WatchKind::NONE; _huntType = DetectionType::UNKNOWN; _huntLabel[0] = 0; _huntRssiCount = 0; }
 int8_t DetectionEngine::huntRssiAt(uint8_t idx) const {
     if (idx >= _huntRssiCount) return 0;
     uint8_t slot = (uint8_t)((_huntRssiHead + WATCH_RSSI_CAP - _huntRssiCount + idx) % WATCH_RSSI_CAP);

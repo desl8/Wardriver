@@ -178,9 +178,6 @@ namespace Settings {
     bool       rotationLocked();
     void       toggleRotationLock();
 
-    // The Legend's aura: lit unless put out on the APPEARANCE page.
-    bool       auraShown();
-    void       toggleAura();
     // DETECTIONS on the APPEARANCE page: XP (the counter buttons across the
     // top, Squachy on the button bar) or CLASSIC (the NEARBY headline and
     // the full counter rows at the bottom, as before v1.31.0).
@@ -536,14 +533,6 @@ namespace Settings {
     uint8_t     lightIdle();             // 0 OFF, 1 BREATHE, 2 SOLID
     void        cycleLightIdle();
 
-    // BANTER, on the APPEARANCE page: how much Squachy talks when nothing is
-    // happening. 0 IMPORTANT (idle chatter off; he still speaks for a catch,
-    // a message, a release, the daily hello), 1 LESS, 2 NORMAL, 3 MORE.
-    // banterScale() is the multiplier on the idle roll's gaps.
-    uint8_t     banter();
-    const char* banterName();
-    void        cycleBanter();
-    float       banterScale();
     const char* lightIdleName();
     uint8_t     lightColor();            // 0 THEME, 1..9 fixed colours, 10 BACKGROUND
     void        cycleLightColor();
@@ -596,7 +585,16 @@ namespace Settings {
     // original behavior).
     Confidence  minConfidence();
     void        cycleMinConfidence();
+    void        setMinConfidence(Confidence c);
     const char* minConfidenceLabel();
+
+    // ALERT FILTER's per-category switches: which device types are allowed
+    // to take over the screen. MINE always passes (its own list switches it).
+    bool        alertTypeEnabled(DetectionType t);
+    void        toggleAlertType(DetectionType t);
+    void        setAllAlertTypes(bool on);
+    uint8_t     alertEnabledTypeCount();
+    const char* alertFilterLabel();
 
     // AUTO SNOOZE: how many times one device may interrupt with the full
     // ALERT screen before it has to earn the next one by coming CLOSER.
@@ -663,33 +661,6 @@ namespace Settings {
     // bench of boards that should each show just its own Squachy; the badge,
     // messages and heads-ups still work.
     //
-    // Any number from one to eight, and EIGHT IS NOT ARBITRARY: the radio's
-    // squad ring holds eight (SQUAD_N in mesh.cpp), so a ninth board in the
-    // room evicts the first. Raising this without raising that would offer a
-    // number the hardware cannot hear.
-    //
-    // Up to four share one row; past four they take two or three, because
-    // five across reads as a queue and four across still reads as a group.
-    uint8_t     meshCrowd();
-    const char* meshCrowdLabel();
-    void        cycleMeshCrowd();
-    // The DESK MODE page's own squad settings, apart from the main screen's.
-    //
-    // deskSquad: whether the squad turns up under the clock at all. Off by
-    // default: the desk is a clock, and somebody who wants a crowd on the
-    // main screen does not necessarily want one under the time.
-    // deskCrowd: HOW MANY for the desk, the same values as meshCrowd(). Until
-    // it is set it follows the main screen's, which is what it used to share.
-    // deskFullVisit: with one visitor, the main screen's whole visit (walk
-    // in, high five, set pieces, emotes) rather than the two of them chatting
-    // in place, bigger, with their words up on the clock.
-    bool        deskSquad();
-    void        toggleDeskSquad();
-    uint8_t     deskCrowd();
-    const char* deskCrowdLabel();
-    void        cycleDeskCrowd();
-    bool        deskFullVisit();
-    void        toggleDeskFullVisit();
     void        cycleMeshDetect();
     void        cycleMeshTransmit();
     // For the one-line summary on the Settings row that opens the menu.
@@ -715,18 +686,6 @@ namespace Settings {
     void        setMeshTutorSeen();
 #endif
 
-    // The mascot's pace, chosen by eye on a real board (PACE N / TEMPO P on
-    // the console) and kept. Pace: milliseconds between his steps. Tempo: a
-    // percentage on every duration of his -- moods, bubbles, idle gags, the
-    // length of a drop or a stretch -- 100 as written, 70 slower.
-    uint16_t    mascotPaceMs();
-    void        setMascotPaceMs(uint16_t ms);
-    uint8_t     mascotTempoPct();
-    void        setMascotTempoPct(uint8_t pct);
-
-    uint8_t     squachySizePct();
-    const char* squachySizeLabel();
-    void        cycleSquachySize();
     void     toggleType(DetectionType t);
     uint8_t  enabledTypeCount();   // for a Settings-row "12/14" summary
 

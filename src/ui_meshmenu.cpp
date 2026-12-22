@@ -5,7 +5,6 @@
 
 #include "theme.h"
 #include "settings.h"
-#include "squachy.h"
 #include "detection.h"
 #include "meshtalk.h"
 #include <Arduino.h>
@@ -17,7 +16,7 @@ namespace {
 // Under the heading. Asked at draw time: the heading grows on the large
 // panels, and that is only known once setLarge() has run at boot.
 int topMargin() { return Theme::LIST_TOP + Theme::listHeadingH(); }
-const uint8_t ROW_N = 8;     // BACK is pinned to the bottom edge now, not a row
+const uint8_t ROW_N = 7;     // BACK is pinned to the bottom edge now, not a row
 
 // Row height from live font metrics, shared by drawing and hit-testing so
 // the two cannot drift -- the same reason every other row list in this
@@ -99,9 +98,8 @@ void uiMeshMenuTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool 
     if (g_scroll < 0) g_scroll = 0;
     auto rowY = [&](int k) { return (k < g_scroll || k >= g_scroll + vis) ? -1 : top + (k - g_scroll) * rowH; };
 
-    const char* nm = Squachy::customName();
-    if (!nm) nm = Squachy::nickname();
 
+    const char* nm = Settings::loraName();
     // Transmit is coloured by state rather than just labelled, because it is
     // the row with a consequence: green reads as "you are visible to anybody
     // scanning", which is worth being able to see at a glance rather than
@@ -124,20 +122,18 @@ void uiMeshMenuTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool 
     // do anything: no messages, or no phrase to seal them with.
     row(t, w, rowY(3), rowH, "HEADS-UP", Settings::meshHeadsUp() ? "ON" : "OFF",
         Settings::meshHeadsUp() && MeshTalk::ready() ? Theme::GREEN : Theme::W95_SHADOW);
-    row(t, w, rowY(4), rowH, "CROWD", Settings::meshCrowdLabel(),
-        Settings::meshCrowd() > 1 ? Theme::GREEN : Settings::meshCrowd() == 0 ? Theme::AMBER : Theme::W95_SHADOW);
     // Everybody who has ever held the phrase, here or not.
     char sq[12];
     const uint8_t members = MeshTalk::rosterCount();
     if (members) snprintf(sq, sizeof sq, "%u >", (unsigned)members);
     else         snprintf(sq, sizeof sq, "NONE >");
-    row(t, w, rowY(5), rowH, "SQUAD", sq, members ? Theme::GREEN : Theme::W95_SHADOW);
+    row(t, w, rowY(4), rowH, "SQUAD", sq, members ? Theme::GREEN : Theme::W95_SHADOW);
     // Never the phrase itself. This screen is looked at over shoulders.
-    row(t, w, rowY(6), rowH, "PHRASE",
+    row(t, w, rowY(5), rowH, "PHRASE",
         MeshTalk::havePhrase() ? "SET >" : "NONE >",
         MeshTalk::havePhrase() ? Theme::VAPOR_YELLOW : Theme::W95_SHADOW);
 #if !defined(STICKS3)   // naming him means a keyboard: not on two buttons
-    row(t, w, rowY(7), rowH, "NAME",     nm, Theme::VAPOR_YELLOW);
+    row(t, w, rowY(6), rowH, "NAME",     nm, Theme::VAPOR_YELLOW);
 #endif
 
     // One line saying what the two switches actually mean together, because

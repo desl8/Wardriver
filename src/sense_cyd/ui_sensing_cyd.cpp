@@ -23,7 +23,6 @@
 #include "sense_cyd.h"
 #include "settings.h"
 #include "theme.h"
-#include "squachy.h"
 #if SENSE_RICH
 #include "sense_vitals.h"
 #if defined(TAB5)
@@ -535,16 +534,6 @@ void banner(TFT_eSPI& t, uint32_t now) {
     } else {
         subLine(t, rx - 8, ry, w.sub, Theme::CYAN, right);
     }
-    if (!L.bnSquachy) return;
-    using VP = Squachy::VisitPose;
-    static Startle startle;
-    const bool moving = SenseStore::fresh(now) && s.state == SENSE_STATE_MOTION;
-    const VP pose = startle(now, moving) ? VP::STARTLED
-                  : moving ? VP::POINT
-                  : s.presence ? VP::CROUCH
-                  : (since == UINT32_MAX || since > 120000) ? VP::SLEEPY : VP::NONE;
-    // He pops up out of the band at the right.
-    Squachy::drawWaving(t, bx + bw - 22, by + bh - 2, now, L.bnSq, nullptr, false, 0, false, 34, false, false, false, pose);
 }
 
 void buttons(TFT_eSPI& t) {

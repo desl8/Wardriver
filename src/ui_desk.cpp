@@ -1,10 +1,8 @@
 // SquachWatch-CYD — desk mode. See ui_desk.h.
 #include "ui_desk.h"
-#include "pet.h"
 #include "clock.h"
 #include "theme.h"
 #include "privacy.h"
-#include "squachy.h"
 #include <Arduino.h>
 #include <stdio.h>
 #include <math.h>
@@ -307,19 +305,6 @@ static void drawPolaroid(TFT_eSPI& t, int top, float p, uint32_t now) {
     const int pw = 40, ph = 40;
     const int px = fcx - pw / 2, py = fcy - fh / 2 + 7;
     t.fillRect(px, py, pw, ph, Theme::TASKBAR);
-    // The sender, in his own outfit, waving. His look comes from the last
-    // advert we heard from that board; a stranger gets the default.
-    {
-        SquachMesh::Peer look{};
-        const bool known = Mesh::peerLook(m.mac, look);
-        Squachy::setOutfitPreview(known ? (int8_t)look.outfit : 0);
-        Squachy::setShadesPreview(known ? (int8_t)look.shade  : 0);
-        Squachy::setAuraPreview(known && look.aura ? 1 : 0);
-        Squachy::drawWaving(t, px + pw / 2, py + ph - 2, now, 0.5f, nullptr, false, 0, true, 34);
-        Squachy::setAuraPreview(-1);
-        Squachy::setShadesPreview(-1);
-        Squachy::setOutfitPreview(-1);
-    }
     // Four letters, bold: the face has no bold weight, so it is printed
     // twice a pixel apart, which is how a marker pen would do it too.
     if (p >= 1.0f) {
@@ -442,7 +427,6 @@ void uiDeskTapTimer(uint32_t now) {
         // A running block is stopped by a tap, no confirmation: the cost of
         // a stray tap is one more tap.
         s_timer = Timer::IDLE;
-        Squachy::announce("Timer off. No judgement.");
     }
 }
 
@@ -473,7 +457,6 @@ void uiDeskTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
             sayFocus("Time. Stand up, look at something far away. Five minutes.", now);
         } else {
             s_timer = Timer::IDLE;
-            Squachy::announce("Break's over. Back to it, or don't, I'm a screen.");
         }
     }
 
@@ -642,7 +625,6 @@ void uiDeskTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     Theme::drawTitleBar(t, ">> DESK <<");
     // Mothman, when he is the pet, hangs off the plate's right-hand end; not
     // while the focus timer runs, which is the desk asking for no company.
-    if (!running && !Settings::boringMode()) Pet::drawMothmanPerch(t, px + pw - 19, plateBottom, now);
 
     // Bangers draws into the same cells the segments use, so the plate, the
     // AM/PM and everything measured off them stay where they are. Each digit
@@ -731,67 +713,9 @@ void uiDeskTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     const int  cx    = side ? XP_LEFT + XP_W + (w - XP_LEFT - XP_W) / 2 : w / 2;
     const int  feet  = tall ? tallFeet : bar.y - 2;
     // Beside the box his bubble would lie across it, so it waits.
-    Squachy::holdBubble(side);
-#if SQUACH_MESH
-    // The squad under the clock, when the DESK MODE page says so. It is the band
-    // Squachy would have had to himself, and he is in it -- the layout keeps
-    // the most central seat for him, which is what makes him findable in a
-    // crowd where everything else is drifting. Never over a focus block:
-    // that clears the scene on purpose, so the timer is the only thing
-    // moving. Zero inset at the bottom, unlike the main screen, because the
-    // desk has no squad badge and no counters under its band.
-    uint8_t crowdN = 0;
-    Mesh::SquadMember crowd[8];
-    // HOW MANY means what it means on the main screen. ONE there is Squachy
-    // and one visitor, so ONE here is Squachy and one member too; UP TO N
-    // is up to N bodies, ours among them. The desk used to require more
-    // than ONE, so a board set to ONE showed Squachy alone under the clock
-    // while the main screen beside it showed him with company.
-    const bool squadOn = !running && Settings::deskSquad();
-    if (squadOn) {
-        const uint8_t bodies = Settings::deskCrowd() > 8 ? 8 : Settings::deskCrowd();
-        const uint8_t peers  = bodies > 1 ? (uint8_t)(bodies - 1) : 1;
-        crowdN = Mesh::squadList(now, crowd, peers);
-        // The main screen's visit machine: who is visiting, what they say,
-        // when they laugh. Without it the visitor had nothing to do on the
-        // desk but stand there waving.
-        uiClearVisitTick(now);
-    }
-    // From ONE member up. With one, VISITOR decides: the full visit below,
-    // or the two of them chatting in place, bigger, through the crowd's
-    // layout. The desk used to wait for two, and a squad of two boards --
-    // each seeing one -- never showed up under the clock at all.
-    // One visitor with VISITOR set to FULL VISIT: the main screen's own visit,
-    // walk-in, high five, set pieces and all, standing on the desk's floor.
-    if (squadOn && crowdN == 1 && Settings::deskFullVisit() &&
-        uiClearDrawVisit(t, now, top, feet, true)) {
-        Theme::drawBackgroundOverlay(t, now);
-    } else if (crowdN >= 1) {
-        // Just the two of them: a fifth bigger, and what they say goes up on
-        // the clock, the lower half of the plate, with the tails reaching
-        // down to them. Their bubbles no longer need the room over their
-        // heads, which is the room the extra size takes.
-        const bool pair = crowdN == 1;
-        const int  bubY = plateBottom - (Theme::bubbleTextH() + 6) - 2;
-        uiClearDrawCrowd(t, now, crowd, crowdN, top, feet, uiMascotStep(now, true), false, 0,
-                         pair ? 1.2f : 1.0f, pair ? bubY : -1);
-        Theme::drawBackgroundOverlay(t, now);
-    } else
-#endif
     if (!running) {
-        Squachy::tick(t, cx, top, feet - top, now, uiMascotStep(now, advance), 0.5f);
         Theme::drawBackgroundOverlay(t, now);
-    } else {
-        // Still, and quiet: no idle chatter over a focus block. His own
-        // height is about 58 rows at scale 1, so he fills the band.
-        const int band = feet - top;
-        float sc = (float)(band - 12) / 58.0f;
-        if (sc > 1.6f) sc = 1.6f;
-        if (sc < 0.6f) sc = 0.6f;
-        const char* line = (s_line && now < s_lineUntil) ? s_line : nullptr;
-        Squachy::drawWaving(t, cx, feet, now, sc, line, line != nullptr, 0, false, 18);
     }
-    Squachy::holdBubble(false);
 #if SQUACH_MESH
     if (msgOn) drawPolaroid(t, y + dh + 18, msgP, now);
 #endif

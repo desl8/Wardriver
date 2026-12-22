@@ -3,7 +3,6 @@
 #include "ui_scroll.h"
 #include "theme.h"
 #include "privacy.h"
-#include "squachy.h"
 #include "settings.h"
 #include "ignore_list.h"
 #include <Arduino.h>
@@ -49,7 +48,6 @@ void uiRawScanInit(TFT_eSPI& t, bool isBle) {
     g_reportedDone = false;
     feedReset();
     t.fillRect(0, 0, t.width(), t.height(), Theme::BG);
-    Squachy::scanReaction(Squachy::ScanMoment::STARTED);
 }
 
 void uiRawScanResume(TFT_eSPI& t) {
@@ -732,13 +730,11 @@ void uiRawScanTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool i
     // it only fires once per scan, whichever mode).
     if (isBle && !done) {
         uint8_t n = eng.rawBleCount();
-        if (n > g_lastBleCount) Squachy::scanReaction(Squachy::ScanMoment::HIT);
         g_lastBleCount = n;
     }
     if (done && !g_reportedDone) {
         g_reportedDone = true;
         uint8_t n = isBle ? eng.rawBleCount() : eng.rawWifiCount();
-        Squachy::scanReaction(n > 0 ? Squachy::ScanMoment::DONE_FOUND : Squachy::ScanMoment::DONE_EMPTY, n);
     }
 
     // Whatever background style is picked in Settings, drawn ONCE as a
@@ -780,7 +776,6 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
         case Settings::Background::SNOWFALL:   Theme::drawSnowfall(t, now, bgTop, bodyBottom); break;
         case Settings::Background::SPECTRUM:   Theme::drawGibson(t, now, bgTop, bodyBottom, eng); break;
         case Settings::Background::SYNTHWAVE: Theme::drawSynthwave(t, now, bgTop, bodyBottom); break;
-        case Settings::Background::ALLEY:     Theme::drawAlley(t, now, bgTop, bodyBottom); break;
         // Fills rather than skips -- see the note in drawActiveBackground.
         case Settings::Background::BLACK:      t.fillRect(0, bgTop, t.width(), bodyBottom - bgTop, Theme::BG); break;
         default:                               Theme::drawDigitalRain(t, now, bgTop, bodyBottom, true); break;
@@ -799,7 +794,6 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
     // this whole strip directly at its real screen position -- drawn
     // straight on top of it, same as ui_hunt.cpp/ui_watchalert.cpp's
     // mini cameos already do.
-    if (sqH > 0) Squachy::tick(t, w / 2, sqTop, sqH, now, advance, 0.8f, !done);
 
     // While it listens, and for a moment after: the SCAN.LOG window.
     const bool hold = feedHolding(now, isBle, done, eng);

@@ -3,7 +3,6 @@
 
 #if SQUACH_MESH
 #include "theme.h"
-#include "squachy.h"
 #include "squachmesh.h"
 #include "meshtalk.h"
 #include "detection.h"
@@ -52,7 +51,7 @@ const float SCALE = 1.5f;
 #endif
 
 const char* memberName(const SquachMesh::Peer& p) {
-    return (p.custom && p.name[0]) ? p.name : Squachy::nicknameAt(p.nick);
+    return (p.custom && p.name[0]) ? p.name : "???";
 }
 
 bool visiting(const uint8_t* mac) {
@@ -187,13 +186,6 @@ void uiSquadTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adv
         centred(t, s_roster ? "yet. ADD one nearby." : "right now.", cx, ny + 12);
     } else {
         const Mesh::SquadMember& m = s_members[s_sel];
-        Squachy::setOutfitPreview((int8_t)m.peer.outfit);
-        Squachy::setShadesPreview((int8_t)m.peer.shade);
-        Squachy::setAuraPreview(m.peer.aura ? 1 : 0);
-        Squachy::drawWaving(t, cx, baseY, now, SCALE, nullptr, false, 0, true);
-        Squachy::setAuraPreview(-1);
-        Squachy::setShadesPreview(-1);
-        Squachy::setOutfitPreview(-1);
 
 #if defined(SQW_SMALL)
         t.setTextSize(1);
@@ -209,10 +201,10 @@ void uiSquadTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adv
         t.setTextColor(Theme::CYAN, Theme::BG);
         char sub[40];
         if (s_roster)
-            snprintf(sub, sizeof sub, "%s  MET %ux  %u/%u", Squachy::outfitNameAt(m.peer.outfit),
+            snprintf(sub, sizeof sub, "MET %ux  %u/%u",
                      (unsigned)s_met[s_sel], (unsigned)(s_sel + 1), (unsigned)s_n);
         else
-            snprintf(sub, sizeof sub, "%s  %u/%u", Squachy::outfitNameAt(m.peer.outfit),
+            snprintf(sub, sizeof sub, "%u/%u",
                      (unsigned)(s_sel + 1), (unsigned)s_n);
         centred(t, sub, cx, baseY + 4 + nameH);
         Theme::bodyFontOff(t);

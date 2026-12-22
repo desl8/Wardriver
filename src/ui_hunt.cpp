@@ -2,7 +2,6 @@
 #include "ui_hunt.h"
 #include "theme.h"
 #include "privacy.h"
-#include "squachy.h"
 #include <Arduino.h>
 
 // -100..-30 dBm covers "barely there" to "right next to it" for both
@@ -63,7 +62,6 @@ void uiHuntInit(TFT_eSPI& t) {
     s_stalledFired    = false;
     s_caughtUntil     = 0;
     s_caughtFired     = false;
-    Squachy::huntReaction(Squachy::HuntMoment::STARTED);
 }
 
 bool uiHuntHitBack(int x, int y, int screenW, int screenH) {
@@ -176,33 +174,46 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     // and the name and gauge start under it: at the band's usual place it
     // sat on both.
     const int BAND = 27;
-    Squachy::setBubbleSinkTo(BAND);
-    Squachy::tick(t, 36, bodyTop, sqH, now, advance, 0.6f, true);
-    Squachy::setBubbleSinkTo(-1);
 #else
-    Squachy::tick(t, tiny ? 36 : w / 2, bodyTop, sqH, now, advance, 0.6f, true);
 #endif
+    (void)sqH; (void)advance;
 
     Theme::bodyFontOn(t);
     t.setTextWrap(false);
-    t.setTextColor(Theme::CYAN, Theme::BG);
 #if defined(SQW_SMALL)
     int labelY = BAND + 1;
 #else
     int labelY = tiny ? bodyTop + 2 : bodyTop + sqH + 2;
 #endif
+    // The target's icon and name sit together above the gauge, centred and
+    // large enough to read at a glance while walking toward it.
     char pv[40];
     const char* label = Privacy::name(eng.huntLabel(), pv, sizeof pv);
-    int lw = t.textWidth(label);
-    int maxLw = colW - 16;
-    t.setCursor(colX + (colW - (lw < maxLw ? lw : maxLw)) / 2, labelY);
+    const DetectionType huntType = eng.huntType();
+    const bool hasIcon = huntType != DetectionType::UNKNOWN;
+    const int iconS = tiny ? 8 : 10;
+    const int iconW = hasIcon ? 2 * iconS + 6 : 0;
+    const int maxNameW = colW - iconW - 16;
+    char name[40];
+    snprintf(name, sizeof name, "%.39s", label);
+    for (int L = (int)strlen(name); L > 1 && t.textWidth(name) > maxNameW; ) name[--L] = 0;
+    const int nameW = t.textWidth(name);
+    const int totalW = iconW + nameW;
+    const int startX = colX + (colW - totalW) / 2;
+    const int textH = t.fontHeight();
+    const int headerH = textH > 2 * iconS ? textH : 2 * iconS;
+    const int textY = labelY + (headerH - textH) / 2;
+    bool showHeader = true;
 #if defined(SQW_SMALL)
-    // A two-line bubble reaches past the band: the name waits it out
+    // A two-line bubble reaches past the band: the header waits it out
     // rather than printing through his words.
-    int bbx, bby, bbw, bbh;
-    if (!(Squachy::ownBubble(bbx, bby, bbw, bbh) && bby + bbh > labelY))
 #endif
-    t.print(label);
+    if (showHeader) {
+        if (hasIcon) Theme::drawTypeIcon(t, huntType, startX + iconS, labelY + headerH / 2, iconS);
+        t.setTextColor(Theme::CYAN, Theme::BG);
+        t.setCursor(startX + iconW, textY);
+        t.print(name);
+    }
 
     uint8_t rssiN = eng.huntRssiCount();
 
@@ -210,7 +221,6 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     // there's enough history for a warmer/colder trend (needs 2+).
     if (rssiN > 0 && !s_gotFirstSignal) {
         s_gotFirstSignal = true;
-        Squachy::huntReaction(Squachy::HuntMoment::FIRST_SIGNAL);
     }
 
     // A hunt that's dragged on a while without ever reaching HOT gets
@@ -218,7 +228,6 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     // tick is cheap enough not to bother gating further.
     if (!s_everHot && !s_stalledFired && (now - s_enterMs) >= STALLED_MS) {
         s_stalledFired = true;
-        Squachy::huntReaction(Squachy::HuntMoment::STALLED);
     }
 
     // Taller on the large panels: a size-3 readout over a body-font trend.
@@ -227,15 +236,16 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
 #else
     int textBlockH = tiny ? 26 : Theme::large() ? 52 : 36;
 #endif
-    int gaugeTop = labelY + t.fontHeight() + 4;
+    int gaugeTop = labelY + headerH + 4;
     int gaugeBottom = bodyBottom - textBlockH;
     int r = gaugeBottom - gaugeTop;
     int maxRw = (colW - 40) / 2;
     if (r > maxRw) r = maxRw;
+    r = r * 88 / 100;   // a little smaller, leaving room for the header above
 #if defined(SQW_SMALL)
-    if (r < 24) r = 24;
+    if (r < 22) r = 22;
 #else
-    if (r < 30) r = 30;
+    if (r < 26) r = 26;
 #endif
     int cx = colX + colW / 2, cy = gaugeBottom;
 
@@ -257,7 +267,6 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
     // every tick it stays there -- re-arms if the signal drops back out
     // so a genuine re-approach (walked away, came back) can fire again.
     if (rssiN > 0 && frac >= 0.92f) {
-        if (!s_hotFired) { Squachy::huntReaction(Squachy::HuntMoment::HOT); s_hotFired = true; }
         s_everHot = true;
     } else {
         s_hotFired = false;
@@ -267,7 +276,6 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
         s_caughtUntil = now + CAUGHT_HOLD;
         if (!s_caughtFired) {
             s_caughtFired = true;
-            Squachy::huntReaction(Squachy::HuntMoment::HOT);
         }
     } else if (rssiN >= 1 && latestRssi < CAUGHT_DBM - 10 && !uiHuntCaught()) {
         s_caughtFired = false;         // walked off again: the next catch counts
@@ -303,8 +311,6 @@ void uiHuntTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adva
         // Only on an actual change -- not every tick the trend still
         // reads the same way, or he'd never shut up.
         if (cur != s_lastTrend) {
-            if (cur == TrendState::WARMER) Squachy::huntReaction(Squachy::HuntMoment::WARMER);
-            else if (cur == TrendState::COLDER) Squachy::huntReaction(Squachy::HuntMoment::COLDER);
             s_lastTrend = cur;
         }
     }
