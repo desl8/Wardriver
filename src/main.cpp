@@ -11783,15 +11783,17 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                             Theme::showToast("HUNT STOPPED", nullptr, Theme::CYAN);
                             break;
                         case SettingsRow::THEME:      uiSettingsOpenPage(SettingsPage::THEMES); break;
+                        case SettingsRow::STYLES:     uiSettingsOpenPage(SettingsPage::STYLES); break;
                         case SettingsRow::THEME_0: case SettingsRow::THEME_1: case SettingsRow::THEME_2:
                         case SettingsRow::THEME_3: case SettingsRow::THEME_4: case SettingsRow::THEME_5:
                         case SettingsRow::THEME_6: case SettingsRow::THEME_7: case SettingsRow::THEME_8:
                         case SettingsRow::THEME_9: case SettingsRow::THEME_10: case SettingsRow::THEME_11:
-                        case SettingsRow::THEME_12: case SettingsRow::THEME_13:
+                        case SettingsRow::THEME_12: case SettingsRow::THEME_13: case SettingsRow::THEME_14:
                             Settings::setPalette(uiSettingsThemeRowIndex(row));
                             break;
                         case SettingsRow::STYLE_0: case SettingsRow::STYLE_1: case SettingsRow::STYLE_2:
                         case SettingsRow::STYLE_3: case SettingsRow::STYLE_4: case SettingsRow::STYLE_5:
+                        case SettingsRow::STYLE_6: case SettingsRow::STYLE_7:
                             Settings::setStyle(uiSettingsStyleRowIndex(row));
                             break;
                         case SettingsRow::BACKGROUND: Settings::cycleBackground(); break;

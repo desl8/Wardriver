@@ -111,6 +111,7 @@ enum class SettingsRow : uint8_t {
     ALERT_STYLE,     // on the ALERT CARD page: opens the style browser (a live card, arrows to step)
     ALERT_MOTION,    // on the ALERT CARD page: OPEN WITH ANIMATION, yes or no
     ALERT_DESK,      // on the ALERT CARD page: SUNSET BEHIND, yes or no
+    STYLES,          // on the APPEARANCE page: opens the UI STYLE page
 #if defined(SENSE_CYD_APP)
     SENSING,         // HUMAN SENSING: WiFi motion sensing on the CYD's own radio (opens the screen)
 #endif
@@ -135,11 +136,11 @@ enum class SettingsRow : uint8_t {
     FREE_ROLL,       // READY, or how long until the next: selecting it rolls
     JOURNAL_0, JOURNAL_1, JOURNAL_2, JOURNAL_3, JOURNAL_4, JOURNAL_5, JOURNAL_6, JOURNAL_7, JOURNAL_8,
     JOURNAL_9,
-    // The THEME LIBRARY page: one row per palette in Theme::kPalettes.
+    // The COLOR THEMES page: one row per palette in Theme::kPalettes.
     THEME_0, THEME_1, THEME_2, THEME_3, THEME_4, THEME_5, THEME_6, THEME_7, THEME_8, THEME_9,
-    THEME_10, THEME_11, THEME_12, THEME_13,
-    // The UI STYLE section on the THEME LIBRARY page: one row per style.
-    STYLE_0, STYLE_1, STYLE_2, STYLE_3, STYLE_4, STYLE_5,
+    THEME_10, THEME_11, THEME_12, THEME_13, THEME_14,
+    // The UI STYLE page: one row per style in Theme::kStyleNames.
+    STYLE_0, STYLE_1, STYLE_2, STYLE_3, STYLE_4, STYLE_5, STYLE_6, STYLE_7,
     BACK,
     COUNT,
     NONE = 255
@@ -165,12 +166,12 @@ void    uiSettingsBarHeld(uint8_t part);
 // Each page keeps its OWN scroll position, so leaving a page and coming back
 // puts you where you were instead of at the top -- the list is long enough
 // that losing your place was the most-felt annoyance on this screen.
-enum class SettingsPage : uint8_t { MAIN = 0, APPEARANCE = 1, SYSTEM = 2, DESK = 3, WATCH = 4, FONTS = 5, ALERT_CARD = 6, WARDRIVE = 7, JOURNAL = 8, THEMES = 9 };
+enum class SettingsPage : uint8_t { MAIN = 0, APPEARANCE = 1, SYSTEM = 2, DESK = 3, WATCH = 4, FONTS = 5, ALERT_CARD = 6, WARDRIVE = 7, JOURNAL = 8, THEMES = 9, STYLES = 10 };
 
-// True for the THEME LIBRARY page's rows, and which palette (0-based) one is.
+// True for the COLOR THEMES page's rows, and which palette (0-based) one is.
 bool    uiSettingsIsThemeRow(SettingsRow r);
 uint8_t uiSettingsThemeRowIndex(SettingsRow r);
-// True for the UI STYLE section rows, and which style (0-based) one is.
+// True for the UI STYLE page's rows, and which style (0-based) one is.
 bool    uiSettingsIsStyleRow(SettingsRow r);
 uint8_t uiSettingsStyleRowIndex(SettingsRow r);
 // Where UP goes from a page: FONTS sits inside APPEARANCE, the rest inside MAIN.

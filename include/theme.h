@@ -80,7 +80,7 @@ namespace Theme {
                  vaporPink, vaporPurple, vaporBlue, vaporYellow,
                  green, amber, red;
     };
-    static const uint8_t PALETTE_COUNT = 14;
+    static const uint8_t PALETTE_COUNT = 15;
     // DU5K: the dusk palette off the Ring Ding Dong opener (indigo night, a
     // peach and rose sun, teal grid). The alert card's skins take their
     // colours straight from it rather than working them out (alert_skin.h).
@@ -92,17 +92,29 @@ namespace Theme {
     // settings menu changes it.
     void applyPalette(uint8_t idx);
 
-    // ---- UI STYLE LIBRARY (Settings > APPEARANCE > THEME > UI STYLE) ----
-    // A style changes shape, padding and decoration of shared UI elements
-    // (rows, buttons, pinned BACK strip, headings, scrollbar, toast). It is
-    // separate from the colour palette: either can be mixed with any other.
-    enum class UiStyle : uint8_t { CLASSIC = 0, SOFT, PILL, MINIMAL, PIXEL, ORNATE, COUNT };
-    static const uint8_t STYLE_COUNT = 6;
+    // ---- UI STYLE LIBRARY (Settings > APPEARANCE > UI STYLE) ----
+    // A style changes the whole menu look: shape, padding, row heights, text
+    // face and size, headers, buttons, pinned BACK strip, scrollbar and toast.
+    // It is separate from the colour palette: either can be mixed with any
+    // other. CLASSIC keeps the original look exactly.
+    enum class UiStyle : uint8_t { CLASSIC = 0, SOFT, PILL, MINIMAL, PIXEL, ORNATE, TERMINAL, BRUTAL, COUNT };
+    static const uint8_t STYLE_COUNT = 8;
     extern const char* const kStyleNames[STYLE_COUNT];
     void applyStyle(uint8_t idx);
     uint8_t styleIndex();
     // Horizontal padding inside a list row for the active style.
     int rowPadX();
+    // Prefix drawn before a row's label (e.g. "> " for TERMINAL), or "".
+    const char* rowPrefix();
+    // Extra height a settings group header gets from the active style.
+    int styleHeaderExtra();
+    // The styled section header used by the Settings groups and list screens.
+    void drawStyleSectionHeader(TFT_eSPI& t, int w, int y, int hgt,
+                                const char* text, uint16_t color);
+    // The styled pinned bottom strip. `right` may be nullptr (one centred
+    // label) or a second label for a split strip (the DESK page's OK/UP).
+    void drawPinnedBackPanel(TFT_eSPI& t, int x, int y, int w, int h,
+                             const char* left, const char* right);
     // Draw one style's box. Exported so the settings preview can show a
     // style that is not the active one.
     void drawStylePreview(TFT_eSPI& t, int x, int y, int w, int h,
@@ -228,6 +240,8 @@ namespace Theme {
     int  bubbleTextH();      // ascent + descent, the rows a line occupies
     int  bubbleAscent();
     void drawListRowPanel(TFT_eSPI& t, int w, int y, int hgt);
+    // Active-selection marker for a list row, clipped to the row panel shape.
+    void drawRowSelectionBar(TFT_eSPI& t, int w, int y, int hgt);
     void drawPinnedBack(TFT_eSPI& t, const char* label);
     bool pinnedBackHit(int x, int y, int screenW, int screenH);
 
