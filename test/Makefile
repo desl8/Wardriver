@@ -50,6 +50,7 @@ meshmsg_test_SRCS            := $(SRC)/meshmsg.cpp $(SRC)/meshwords.cpp
 meshmsg_test_FLAGS           := -DSQUACH_MESH=1
 # The pages against the signature tables and the emulator's profiles.
 device_info_test_SRCS        := $(SRC)/device_info.cpp $(SRC)/signatures.cpp
+todo_test_SRCS               := $(SRC)/device_info.cpp $(SRC)/signatures.cpp
 # The lock's arithmetic, through the sim's Preferences shim.
 security_test_SRCS           := $(SRC)/security.cpp $(SRC)/ignore_list.cpp
 # The rings, on the emulator's RAM flash. The two clock calls it makes are
@@ -62,6 +63,8 @@ logindex_test_SRCS           := $(SRC)/blackbox.cpp $(SRC)/gnss.cpp $(SRC)/log_i
 dex_test_SRCS                := $(SRC)/dex.cpp $(SIM)/detection_sim.cpp $(SRC)/remote_id.cpp $(SRC)/places.cpp
 # The neighbours table; the clock is stubbed.
 regulars_test_SRCS           := $(SRC)/regulars.cpp
+# What SIGNAL MODE remembers, through the Preferences shim.
+show_memory_test_SRCS        := $(SRC)/show_memory.cpp
 # Places, the trail over them, and the AirTag status byte it reads.
 places_test_SRCS             := $(SRC)/places.cpp $(SRC)/signatures.cpp
 # The card: winnable, and it keeps what it earned. The clock is stubbed in
@@ -82,6 +85,8 @@ framepush_test_SRCS          :=
 shim_fidelity_test_SRCS      :=
 # The touch mapping is plain arithmetic in touch_fit.h.
 touchfit_test_SRCS           :=
+# The catches that must never be missed: must_hear.h, and the engine's debt.
+musthear_test_SRCS           := $(SIM)/detection_sim.cpp $(SRC)/remote_id.cpp $(SRC)/places.cpp
 # The flood rules are plain arithmetic in spam_watch.h.
 spam_test_SRCS               :=
 # The GPS sentences, and the WiGLE file with the WiFi security it writes.

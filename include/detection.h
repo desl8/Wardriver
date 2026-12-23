@@ -7,6 +7,7 @@
 #include "sd_log.h"
 #include "remote_id.h"
 #include "spam_watch.h"
+#include "must_hear.h"
 #include <Preferences.h>
 #include <cstring>   // memcmp, for the inline isWatched()/isHunted() below
 
@@ -252,7 +253,32 @@ public:
     // the last number they announced, so a catch is announced once, whenever
     // the loop gets to it -- not only if it got there within 200 ms.
     uint32_t latestSeq() const { return _latestSeq; }
+    // The most serious catch still owed a card, the oldest of its equals, or
+    // null (must_hear.h). It stays owed, whatever screen was up when it was
+    // heard, until owedSet() pays it.
+    const Detection* owedAlert() const {
+        const Detection* best = nullptr;
+        for (uint8_t i = _logCount; i > 0; i--) {
+            const Detection& d = _log[(_logHead + LOG_CAP - i) % LOG_CAP];
+            if (d.owed && !d.restored && (!best || MustHear::rank(d) > MustHear::rank(*best))) best = &d;
+        }
+        return best;
+    }
+    void owedSet(const uint8_t* mac, DetectionType t, uint8_t v) {
+        for (uint8_t i = 0; i < _logCount; i++) {
+            Detection& d = _log[(_logHead + LOG_CAP - 1 - i) % LOG_CAP];
+            if (d.type == t && memcmp(d.mac, mac, 6) == 0) { d.owed = v; return; }
+        }
+    }
     uint16_t countByType(DetectionType t) const { return _typeCounts[(uint8_t)t]; }
+    // True while devices that were still around are being pushed off the end
+    // of the full log (a room busier than LOG_CAP). The counts above keep
+    // them for a minute after the last push-out, so the numbers can go past
+    // the log's size instead of stopping at it (#201).
+    bool logOverflowing() const {
+        for (uint8_t i = 0; i < (uint8_t)DetectionType::COUNT; i++) if (_outCount[i]) return true;
+        return false;
+    }
 
     // Lifetime total across reboots (persisted to NVS), unlike the
     // live _typeCounts above which decay when a detection goes stale.
@@ -843,6 +869,28 @@ private:
 
     // Live counters (one per DetectionType)
     uint16_t _typeCounts[(uint8_t)DetectionType::COUNT] = {0};
+    // Still-active rows pushed off the end of the full log, by type, and when
+    // the last one went. They stay in _typeCounts until a minute passes with
+    // no more push-outs of that type; then they come off together. Before
+    // this they never came off at all, and the home counters only climbed.
+    uint16_t _outCount[(uint8_t)DetectionType::COUNT] = {0};
+    uint32_t _outAt[(uint8_t)DetectionType::COUNT]    = {0};
+    // Who was pushed out, the last 32: one of them heard again makes a new
+    // row, and without this it was counted a second time, so a busy room's
+    // tile climbed into the thousands. Back, it moves from _outCount to its
+    // row and the count stays put. type is the type + 1, 0 for an empty entry.
+    struct OutSeen { uint8_t mac[6]; uint8_t type; };
+    static const uint8_t OUT_SEEN = 32;
+    OutSeen  _outSeen[OUT_SEEN] = {};
+    uint8_t  _outSeenAt = 0;
+    void     outSeenClear(int type);   // -1: all
+    // The last AirTag fold (postBle), kept 30 s in case it was wrong: the
+    // old address heard again means that tag never left, so its row gets
+    // its address back and the newcomer gets a row and an alert of its own.
+    Detection _foldNew = {};
+    uint8_t   _foldOld[6] = {0};
+    int16_t   _foldSlot = -1;
+    uint32_t  _foldAt = 0;
 
     SdLog       _sd;
     Preferences _prefs;
@@ -894,6 +942,7 @@ private:
 
     void pushLog(const Detection& d);
     void processWiFiQ();
+    int8_t mineByBssid(const uint8_t* mac) const;   // MY ALERTS slot for a known AP's address, or -1
     void processDeauthQ();
     void expireStale();
     void resumeAgeing();     // give active rows back the time the radios were away

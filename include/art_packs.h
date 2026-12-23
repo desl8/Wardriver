@@ -17,6 +17,11 @@
 // replaces NAME.PAK once it all arrived and matched, so a cable pulled
 // half-way leaves the old pack as it was.
 //
+// On the boards with flash to spare (SQW_PACK_SHELF, include/pack_shelf.h)
+// the same commands write the board's own flash instead of the card, and a
+// card is not needed; NAME.NEW and the swap become the shelf's free slot and
+// its label.
+//
 // Only on the boards that read packs (SQW_ART_PACK, include/alley_bg.h);
 // the others answer that they have none. A locked board takes no console
 // commands at all (clock.cpp).
@@ -33,6 +38,23 @@
 namespace ArtPacks {
     void list();
     bool put(const char* name, uint32_t size, uint32_t crc);
+    // SQUACHWATCH THEATER's films and riff files, the same way, into
+    // /theater/ on the card (include/theater.h; tools/theater/put_reel.py):
+    //   THEATER PUT <name> <size> <crc>  -> "[theater] put ready", 256-byte
+    //                                       blocks answered "[pk]", then
+    //                                       "[theater] put done" or "... failed: why"
+    //   THEATER LS                       -> "[theater] has <name> <size>" each, "[theater] ls end"
+    // <name> is 1-40 of a-z 0-9 _ - and ends .sqr or .txt: nothing but
+    // /theater/ can be written. Lands as <name>.new, renamed once it matched.
+    //   THEATER PUT <name> <size> <crc> FAST: the same, with a big receive buffer
+    //   for the copy; "put ready <n>" says how many blocks the PC may send ahead.
+    bool putTheater(const char* name, uint32_t size, uint32_t crc, bool fast = false);
+    void listTheater();
+    // A film off the card ("bumpers/NAME" for a bumper): THEATER RM.
+    bool rmTheater(const char* name);
+    // THEATER END, after the last file: "[theater] end", and a restart if a
+    // FAST copy's lent frame memory could not come back.
+    void endTheater();
 
     // ---- the WiFi update's side, from its own task ----
     // A card is in and mounted.

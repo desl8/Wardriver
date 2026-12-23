@@ -1,10 +1,11 @@
 // SquachWatch-CYD — the speaker, on the boards that have one.
 //
-// The two Freenove S3 boards carry an ES8311 codec on the touch controller's
-// I2C bus and a small mono amplifier behind it, with a speaker plug on the
-// edge. Nothing else in the fleet has a speaker; this header is a set of
-// no-ops everywhere else, so the pets and the mascot can ask for a sound
-// without knowing whether anything is listening.
+// The speaker/audio output, on boards that have one.
+//
+// Freenove S3 boards use an ES8311 codec and I2S.
+// ZLX-ESP32-2 uses PWM audio on GPIO8 and active-HIGH AMP_EN on GPIO24.
+//
+// Boards without an audio output receive no-op implementations.
 //
 // Every sound is made on the fly from a short recipe (tones, a little voice,
 // FM bells, filtered air, an echo), picked in the two Sound Labs of
@@ -19,7 +20,7 @@
 #include <stdint.h>
 
 // SQUACHSIM: the browser emulator's builds have no speaker to drive.
-#if (defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(MEOWKIT) || defined(STICKS3) || defined(CARDPUTER_ADV) || defined(WS_C5_35)) && !defined(SQUACHSIM)
+#if (defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(MEOWKIT) || defined(STICKS3) || defined(CARDPUTER_ADV) || defined(WS_C5_35) || defined(ZLX_ESP32_2)) && !defined(SQUACHSIM)
 #define SQW_SPEAKER 1
 #else
 #define SQW_SPEAKER 0
@@ -58,6 +59,10 @@ namespace Sound {
         WD_FIX,           // WARDRIVE SOUND: two rising beeps, the GPS has a fix
         WD_LOST,          // WARDRIVE SOUND: a falling slide, the fix is gone
         WD_TICK,          // WARDRIVE SOUND: a soft tick, new rows written
+        SHOW_STING,       // ALL: SIGNAL MODE's news sting, as the logo lands
+        SHOW_JINGLE,      // ALL: a commercial's jingle
+        SHOW_SIREN,       // ALL: two-tone sirens under BREAKING NEWS
+        SHOW_OUTRO,       // ALL: the band plays the show out
         COUNT
     };
 
@@ -79,6 +84,10 @@ namespace Sound {
     bool present();
     // The bench: flip the amplifier enable's polarity if the schematic lied.
     void ampLow(bool activeLow);
+    // Whether the show may make a sound nobody asked for, a bumper's (SOUND on
+    // ALL, not dimmed, not night), and waking the task for a soundtrack.
+    bool showMay();
+    void filmWake();
 #else
     inline void begin() {}
     inline void play(Id, bool = false) {}

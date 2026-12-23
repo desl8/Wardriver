@@ -1,14 +1,15 @@
 // SquachWatch-CYD: wardriving on the CYD GPS builds, with the same capture as the
 // watch, written straight to the SD card as a WiGLE file. See wardrive.h.
 //
-// The CYD has little heap to spare with a card mounted (26 KB free, a 10.7 KB
-// largest block, measured on the user's board), so everything here is made
-// only while WARDRIVE is on, in six pieces of 1.5 KB or less, and wardriving
-// steps aside when the heap gets tight. Every other board compiles this file
-// empty.
+// The CYD has little heap to spare with a card mounted (17 KB free and an
+// 8 KB largest block before the card on 1.55, measured 2026-12-18; a
+// reporter's board ran 16 KB free, a 3-3.7 KB largest block, #222), so
+// everything here is made only while WARDRIVE is on, in six pieces of 1.5 KB
+// or less, and wardriving steps aside when the heap gets too tight to write.
+// Every other board compiles this file empty.
 //
 // In the emulator the card is the host directory named by SQUACHSIM_SD.
-#if defined(CYD_GPS)
+#if defined(CYD_GPS) && !defined(TDECK_PLUS) && !defined(WIO_TRACKER_L2_PRO)   // those two: wardrive.cpp
 #include "wardrive.h"
 #include "wardrive_capture.h"
 #include "gnss.h"
@@ -43,17 +44,40 @@
 namespace Wardrive {
 
 namespace {
+// The device WiGLE files the upload under. It said 2.8" CYD on every board
+// until these were added.
 #if defined(WIO_TRACKER_L2_PRO)
 const char* const CARD_MODEL = "Wio Tracker L2 Pro";
 const char* const CARD_MAKER = "Seeed Studio";
+#elif defined(CARDPUTER_ADV)
+const char* const CARD_MODEL = "Cardputer ADV";
+const char* const CARD_MAKER = "M5Stack";
+#elif defined(FREENOVE_S3_35)
+const char* const CARD_MODEL = "ESP32-S3 3.5in Display (FNK0104N)";
+const char* const CARD_MAKER = "Freenove";
+#elif defined(FREENOVE_S3)
+const char* const CARD_MODEL = "ESP32-S3 2.8in Display (FNK0104B)";
+const char* const CARD_MAKER = "Freenove";
+#elif defined(MARAUDER_V8)
+const char* const CARD_MODEL = "Marauder V8 (ESP32-C5)";
+const char* const CARD_MAKER = "justcallmekoko";
+#elif defined(WS_C5_35)
+const char* const CARD_MODEL = "ESP32-C5 3.5in Touch LCD";
+const char* const CARD_MAKER = "Waveshare";
 #else
 const char* const CARD_MODEL = "ESP32-2432S028R";
 const char* const CARD_MAKER = "Sunton";
 #endif
 
-// The scanner's SCAN_FLUSH_BLOCK_B in detection.cpp: wardriving gives way at
-// the point where detection starts fighting for heap.
-const uint32_t PAUSE_BLOCK_B = 8192;
+// Below this largest free block, rows are let go instead of written. It was
+// the scanner's 8 KB SCAN_FLUSH_BLOCK_B, but a plain CYD on 1.55 never has
+// 8 KB in one piece (8180 bytes at the first loop, before any card), so
+// WARDRIVE sat on LOW MEMORY for good (#222). Pausing frees nothing -- every
+// buffer here stays held -- and a write needs little: the card's file
+// buffers (two of 4 KB, SD_MAX_FILES in sd_log.cpp) are taken once, at mount,
+// so an append asks only for the open file's own few hundred bytes. 2 KB is
+// that with room to spare.
+const uint32_t PAUSE_BLOCK_B = 2048;
 // And out of the same pool it was measured in -- INTERNAL SRAM. Asking with
 // MALLOC_CAP_8BIT alone also matches PSRAM on every board that builds with
 // -DBOARD_HAS_PSRAM (sticks3, twatch-s3, tdeck-plus, crowpanel7, the Freenove

@@ -63,6 +63,7 @@
 #include "ui_diagnostics.h"
 #include "gnss.h"
 #include "ui_desk.h"
+#include "ui_signal.h"
 #include "ui_outfit.h"
 #include "ui_zone.h"
 #include "clock.h"
@@ -99,6 +100,7 @@ void simSenseStep(uint32_t now);
 #include "ui_lorachat.h"
 #include "lora_channels.h"
 #include "lora_sim.h"           // the made-up band the LORA page reads
+#include "news_feed.h"          // SQUACHSIM_NEWS: NEWSROOM's headlines from a file
 
 // A few plausible log entries so screens have something real to draw --
 // counters, LOG rows, an ALERT target. Seeded through the engine's own
@@ -130,6 +132,11 @@ static void seedDetections(DetectionEngine& eng) {
         d.conf      = confidenceFor(seeds[i].type);
         d.vendor = seeds[i].vendor;
         snprintf(d.name,   sizeof(d.name),   "%s", seeds[i].name);
+        // SQUACHSIM_HACKER=Pwnagotchi (or Pineapple, Deauther, WardriveESP)
+        // makes the hacker gadget that one, to check its own picture.
+        if (seeds[i].type == DetectionType::HACKER && getenv("SQUACHSIM_HACKER")) {
+            d.vendor = getenv("SQUACHSIM_HACKER"); snprintf(d.name, sizeof(d.name), "%s", d.vendor);
+        }
         d.firstSeen = now - 30000 - (uint32_t)i * 5000;
         d.lastSeen  = now - (uint32_t)i * 1200;
         d.hits      = seeds[i].hits;
@@ -760,6 +767,7 @@ int main(int argc, char** argv) {
     }
 
     if (onboard) Squachy::trigger(Squachy::Event::BOOTED);
+    if (getenv("SQUACHSIM_NEWSTIP")) Squachy::armNewsTip();   // he brings up NEWSROOM, 20 s in
     // Runs every pose he has back to back, which is the only way to see
     // the whole set -- most are gated behind random idle rolls.
     if (showoff) Squachy::startShowOff();
@@ -800,9 +808,16 @@ int main(int argc, char** argv) {
     // same clock, which is what they are on the device.
     SimClock::virtualTime = true;
     SimClock::nowMs       = now;
+    // SQUACHSIM_EPOCH on the home screen: what he says at a given hour.
+    if (screen == "clear") if (const char* ep = getenv("SQUACHSIM_EPOCH")) Clock::setEpoch((uint32_t)strtoul(ep, nullptr, 10));
 
     // The LORA page's compose line, typed: one key every two frames from the
     // capture (SQUACHSIM_LORATYPE), then Enter.
+    // SQUACHSIM_LORALOOK: the LoRa page's LOOK (0 FANCY, 1 CALM, 2 PLAIN,
+    // 3 CHATS), stepped the way the LOOK row steps it.
+    if (const char* lk = getenv("SQUACHSIM_LORALOOK")) {
+        for (int i = 0; i < 4 && Settings::loraLook() != (uint8_t)atoi(lk); i++) Settings::cycleLoraLook();
+    }
     const char* loraType = (screen == "lora" || screen == "lorasettings" || screen == "lorachat") ? getenv("SQUACHSIM_LORATYPE") : nullptr;
     const bool loraRest = getenv("SQUACHSIM_LORAREST") != nullptr;
     // LORA SETTINGS types from frame 30 of the warm-up, after the --tap that
@@ -815,12 +830,11 @@ int main(int argc, char** argv) {
         if      (screen == "clear")    { Theme::setRedGlyph(!Squachy::th3Unlocked()); uiClearEmoteTick(t); uiClearTick(frame, t, engine, true, false);
                                          if (headsUp || simToast || getenv("SQUACHSIM_POWEROFF")) Theme::drawToast(frame, t); }
         else if (screen == "log") {
-            const bool info = (infoType >= 0);
-            const DetectionType it = info ? (DetectionType)infoType : DetectionType::UNKNOWN;
-            uiLogTick(frame, t, engine, 0, false, "", info,
-                      info ? detectionTypeName(it) : nullptr,
-                      info ? DetectionInfo::explainLive(it, engine) : "",
-                      false, false, false);   // no confirm panel in the sim: nothing watched, nothing hunted
+            uiLogTick(frame, t, engine);
+            // --info on this screen: the MORE INFO panel by itself, for the clips.
+            if (infoType >= 0)
+                Theme::drawInfoPanel(frame, frame.width(), frame.height(), t, detectionTypeName((DetectionType)infoType),
+                                     DetectionInfo::explainLive((DetectionType)infoType, engine));
         }
         else if (screen == "alert")    {
             // SQUACHSIM_SNOOZE=1: SNOOZE tapped, its four time chips up.
@@ -872,6 +886,23 @@ int main(int argc, char** argv) {
         else if (screen == "light")    uiLightTick(frame, t, engine);
         else if (screen == "diary")    uiDiaryTick(frame, t, engine);
         else if (screen == "desk")     uiDeskTick(frame, t, engine);
+        else if (screen == "signal")   {
+            // SQUACHSIM_SIGTAPS="ms:x:y;ms:x:y": taps at those show times, for
+            // filming the remote and the call-in line.
+            static uint32_t t0 = t;
+            if (const char* taps = getenv("SQUACHSIM_SIGTAPS")) {
+                static uint32_t lastT = t;
+                for (const char* p = taps; p && *p; ) {
+                    unsigned ms = 0; int x = 0, y = 0;
+                    if (sscanf(p, "%u:%d:%d", &ms, &x, &y) == 3 && t - t0 >= ms && lastT - t0 < ms) uiSignalTap(x, y, t);
+                    p = strchr(p, ';'); if (p) p++;
+                }
+                lastT = t;
+            }
+            if (uiSignalTakeMenu()) fprintf(stderr, "[sim] remote MENU: the board opens Settings here\n");
+            if (uiSignalTakeMode()) fprintf(stderr, "[sim] remote MODE: the board steps to TERMINAL MODE here\n");
+            uiSignalTick(frame, t, engine);
+        }
         else if (screen == "zonecard") { uiClearTick(frame, t, engine, true, false); uiZoneCardDraw(frame, t); }
         else if (screen == "holidaycard") { December::setForce(1); uiClearTick(frame, t, engine, true, false); December::cardDraw(frame, t); }
         else if (screen == "hunt")     uiHuntTick(frame, t, engine);
@@ -1083,7 +1114,7 @@ int main(int argc, char** argv) {
         // Three sightings in the black box, so the list shows the rows held
         // in RAM and then carries on into the ones kept in flash.
         BlackBox::begin();
-        for (uint8_t i = 0; i < 3; i++) {
+        for (uint8_t i = 0; i < 3 && !noSeed; i++) {   // --noseed: an empty log
             Detection old{};
             for (int b2 = 0; b2 < 6; b2++) old.mac[b2] = (uint8_t)(0xA0 + i * 8 + b2);
             old.type = (DetectionType)(1 + i * 5);
@@ -1101,6 +1132,37 @@ int main(int argc, char** argv) {
     }
     else if (screen == "detfilter")  uiDetFilterInit(frame);
     else if (screen == "diary")      uiDiaryInit(frame);
+    else if (screen == "signal")     {
+        if (const char* lk = getenv("SQUACHSIM_SIGLOOK")) uiSignalSetLook((uint8_t)atoi(lk));
+        if (getenv("SQUACHSIM_SIGDEMO")) uiSignalSetDemo(true);
+        if (const char* an = getenv("SQUACHSIM_SIGANCHOR")) uiSignalSetAnchor(atoi(an));   // tonight's anchor: 0 Squachy ... 10 Meaty
+        // SQUACHSIM_NEWS=file: a saved /feed reply, as the boot check would have fetched it.
+        if (const char* nf = getenv("SQUACHSIM_NEWS")) {
+            if (!Settings::newsFeed()) Settings::toggleNewsFeed();   // the file stands for a board with the switch on
+            if (FILE* f = fopen(nf, "rb")) { char b[2048]; const size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0;
+                fprintf(stderr, "news: %s, %u headlines\n", NewsFeed::parse(b, n, 0) ? "read" : "not a feed", (unsigned)NewsFeed::count()); }
+        }
+        // SQUACHSIM_SIGFORCE=slot,holiday,rare (see ui_signal.cpp; -1 = the clock decides).
+        if (const char* ep = getenv("SQUACHSIM_EPOCH")) Clock::setEpoch((uint32_t)strtoul(ep, nullptr, 10));
+        // SQUACHSIM_REGULARS=1: the first three on the log have been around for days.
+        if (getenv("SQUACHSIM_REGULARS")) for (uint8_t i = 0; i < 3 && i < engine.logCount(); i++) { const Detection* d = engine.logAt(i); if (d) for (uint32_t day = 100; day < 103 + i * 4; day++) Regulars::noteOnDay(d->mac, d->type, day); }
+        if (const char* f = getenv("SQUACHSIM_SIGFORCE")) { int a = -1, b = -1, c = -1; sscanf(f, "%d,%d,%d", &a, &b, &c); uiSignalForce(a, b, c); }
+        // SQUACHSIM_SIGSOLO=kind,arg: one segment over and over (the Seg number in ui_signal.cpp; for an ad, arg is the ad).
+#if defined(SQW_AD_LAB)
+        if (const char* f = getenv("SQUACHSIM_SIGSOLO")) { int a = -1, b = 0; sscanf(f, "%d,%d", &a, &b); uiSignalSolo(a, b); }
+#endif
+        // The board's frame is 8 bits; the emulator's is 565. The tape works
+        // on an 8-bit copy, filled before and put back after.
+        static std::vector<uint8_t> shadow; static uint16_t* px = nullptr; static size_t npx = 0;
+        npx = (size_t)W * H; shadow.assign(npx, 0); px = (uint16_t*)frame.getPointer();
+        uiSignalSetBuffer(shadow.data(), W, H);
+        uiSignalSetBufferHooks(
+            [] { for (size_t i = 0; i < npx; i++) { const uint16_t c = px[i]; shadow[i] = (uint8_t)(((c >> 13) << 5) | (((c >> 8) & 7) << 2) | ((c >> 3) & 3)); } },
+            [] { static const uint8_t blue[] = {0, 11, 21, 31};
+                 for (size_t i = 0; i < npx; i++) { const uint8_t c = shadow[i];
+                     px[i] = (uint16_t)(((c & 0xE0) << 8) | ((c & 0xC0) << 5) | ((c & 0x1C) << 6) | ((c & 0x1C) << 3) | blue[c & 3]); } });
+        uiSignalInit(frame);
+    }
     else if (screen == "desk")       {
         uiDeskInit(frame);
         if (getenv("SQUACH_TIMER")) uiDeskTapTimer(now);
@@ -1124,7 +1186,7 @@ int main(int argc, char** argv) {
     else if (screen == "colorcheck") uiColorCheckInit(frame);
     else if (screen == "icons")      {}
     else if (screen == "boot")       uiBootInit(frame);
-    else if (screen == "update")     uiUpdateInit(frame);
+    else if (screen == "update")     { uiUpdateInit(frame); if (getenv("SQUACHSIM_UPDATEQR")) uiUpdateShowQr(true); }   // USB LINK open
     else if (screen == "nudge")      { const uint8_t v[3] = { 1, 7, 6 }; uiNudgeInit(frame, "BIGFOOT", v, 30, 0); }
     else if (screen == "squadupdate") uiSquadUpdateInit(frame);
     else if (screen == "invite") {
@@ -1633,7 +1695,9 @@ int main(int argc, char** argv) {
         std::vector<uint8_t> rgb = toRgb888(tft.pixelsRGB565());
 
         if (rawOut) {
-            fwrite(rgb.data(), 1, rgb.size(), rawOut);
+            // SQUACHSIM_RAWEVERY=n keeps one frame in n: a long film in a small file.
+            static const int every = getenv("SQUACHSIM_RAWEVERY") ? atoi(getenv("SQUACHSIM_RAWEVERY")) : 1;
+            if (every <= 1 || s % every == 0) fwrite(rgb.data(), 1, rgb.size(), rawOut);
             continue;
         }
         // Multi-frame PNG output gets an index suffix; a single frame

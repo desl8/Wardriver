@@ -22,6 +22,8 @@ Just want to flash a board and go? **[Open the web flasher](https://squachwatch.
 - [Touch is off, the screen is white, the colours are wrong](#touch-is-off-the-screen-is-white-the-colours-are-wrong)
 - [GPS and LoRa](#gps-and-lora)
 - [What's with the Sasquach on the screen?](#whats-with-the-sasquach-on-the-screen)
+- [What's NEWSROOM?](#whats-newsroom)
+- [Movies and games from an SD card?](#movies-and-games-from-an-sd-card)
 - [Is this legal?](#is-this-legal)
 - [Bugs, contributing and the license](#bugs-contributing-and-the-license)
 
@@ -44,27 +46,35 @@ Everything on the [web flasher](https://squachwatch.com/), with the names it use
 | 2.8" CYD, ILI9341 (ESP32-2432S028R) | Resistive | Yes | The older screen on the same board. Also the build for the ESP32-32E 2.8" (E32R28T). Leave 80 MHz unticked. |
 | 3.2" resistive (Freenove FNK0103) | Resistive | Yes | |
 | 3.2" capacitive (ESP32-2432S032C) | Capacitive | Yes (NEW) | Already runs at 80 MHz. |
-| 3.5" resistive (ESP32-3248S035R) | Resistive | BETA | 80 MHz only. Also the build for the ESP32-32E 3.5" (E32R35T). Says BETA on its own boot screen. |
-| 3.5" capacitive (ESP32-3248S035C) | Capacitive | BETA | 80 MHz only. Contributed by VV-B0Y. |
+| 3.5" resistive (ESP32-3248S035R) | Resistive | Yes | 80 MHz only. Also the build for the ESP32-32E 3.5" (E32R35T). |
+| 3.5" capacitive (ESP32-3248S035C) | Capacitive | Yes | 80 MHz only. Contributed by VV-B0Y. |
 | AWOK 2.4" (ESP32 Marauder v6.1) | Resistive | Yes | No rotate button; it stays in one orientation. |
 | RL Phantom 2.4" (ESP32-2432S024R) | Resistive | Yes | Only the resistive one (R). The capacitive one isn't on the flasher. |
-| Freenove ESP32-S3 2.8" (FNK0104) | Capacitive | BETA | The release notes name the FNK0104B, the touch version. |
+| Freenove ESP32-S3 2.8" (FNK0104) | Capacitive | Yes | The release notes name the FNK0104B, the touch version. Leave 80 MHz unticked: some of these screens flicker or tear at 80. |
 | Elecrow CrowPanel Advance 7.0 | Capacitive | BETA | Draws the small-screen layout doubled. Has a buzzer. Notes in [CROWPANEL7.md](CROWPANEL7.md). |
-| RockBase NM-CYD-C5 2.8" (ESP32-C5) | Resistive | BETA | The only board that scans 5 GHz WiFi too. Contributed by quietradio. Notes in [NM-CYD-C5.md](NM-CYD-C5.md). |
-| M5Stack StickS3 | None, two buttons | BETA | Tiny 1.14" screen, landscape only. Front click next, front hold select, side click back, side hold home. Shake and knock poke Squachy. Controls in [SMALL-BOARDS.md](SMALL-BOARDS.md). |
-| M5Stack Cardputer ADV | None, keyboard | BETA | Not the original Cardputer. Arrows move, ENTER presses, ESC goes back, hold ESC for home, letters are hotkeys. Optional EXT screen and Grove GPS for wardriving. Controls in [SMALL-BOARDS.md](SMALL-BOARDS.md). |
-| LilyGo T-Watch S3 / S3 Plus | Capacitive | BETA | On your wrist. Battery, buzz, LoRa listening; the S3 Plus adds GPS. |
+| RockBase NM-CYD-C5 2.8" (ESP32-C5) | Resistive | Yes | The only board that scans 5 GHz WiFi too. Contributed by quietradio. Notes in [NM-CYD-C5.md](NM-CYD-C5.md). |
+| M5Stack StickS3 | None, two buttons | Yes | Tiny 1.14" screen, landscape only. Front click next, front hold select, side click back, side hold home. Shake and knock poke Squachy. Controls in [SMALL-BOARDS.md](SMALL-BOARDS.md). |
+| M5Stack Cardputer ADV | None, keyboard | Yes | Not the original Cardputer. Arrows move, ENTER presses, ESC goes back, hold ESC for home, letters are hotkeys. Optional EXT screen and Grove GPS for wardriving. Controls in [SMALL-BOARDS.md](SMALL-BOARDS.md). |
+| LilyGo T-Watch S3 / S3 Plus | Capacitive | Yes | On your wrist. Battery, buzz, LoRa listening; the S3 Plus adds GPS. |
 | M5Stack Tab5 | Capacitive | Test builds only (`?lab=1`) | Experimental. A 5" tablet whose radio is a separate chip that needs our firmware first. Notes in [TAB5.md](TAB5.md). |
 
 Not sure which one you've got? Type the code on the back into the flasher's box. `JC2432W328C` selects the named DIYmalls option; `ESP32-2432S028R` selects the original CYD entry. For that CYD family, the last letter is the touch: R is resistive (press), C is capacitive (tap).
 
-BETA means it runs the whole firmware but has had less time on real hardware than the 2.8". It works; it just hasn't earned the right to be boring yet.
+BETA means it runs the whole firmware but hasn't earned the right to be boring yet. A board loses BETA when all three are true:
+
+1. It has been on the flasher for at least two releases.
+2. Someone has run the current release on the real board: it boots, touch or buttons work, it scans, and it stays up a full day without a crash.
+3. No open bug report is about that board alone.
+
+Community boards start on the hidden test list (`?lab=1`) and move to the public list once their owner says the flasher install works; they keep BETA until they pass the same three checks.
 
 ## How do I install it?
 
 1. Plug the board into a computer with a USB cable that carries data (charge-only cables are the number one cause of "it won't connect").
 2. Open [squachwatch.com](https://squachwatch.com/) in Firefox, Chrome, Edge or another Chromium browser. It has to be a computer: phones and tablets can't flash, whatever browser they run.
 3. Pick your board, hit **CONNECT & INSTALL**, pick the port, wait.
+
+**Not sure which board you have?** Type what you know into the search box (the code on the back, the maker, "keyboard", "gps lora"), or plug it in and press **PLUG IN & FIND MY BOARD**: the flasher reads the chip and picks the board for you. A board already running SquachWatch can show its own link too: **Settings > SYSTEM > UPDATE FIRMWARE > USB LINK** puts a QR code on the screen for `squachwatch.com/?board=<its build>`, which opens the flasher with it picked.
 
 No compiler, no IDE, no account.
 
@@ -78,6 +88,8 @@ On first boot it'll walk you through a touch calibration, a colour check and a q
 
 Want to build from source instead? Grab [PlatformIO](https://platformio.org/) and follow [BUILD.md](BUILD.md).
 
+**Got a Cardputer Zero?** It isn't flashed: SquachWatch is a Linux app on it. Pick **M5Stack Cardputer Zero** on the flasher (under LINUX APP) to download it, then copy it over and `sudo apt install` it, as the page shows. **It needs a USB WiFi adapter that supports monitor mode** plugged into the Zero; the Zero's own WiFi can't do it, so without one SquachWatch only sees Bluetooth. Steps in the [README](../README.md#cardputer-zero).
+
 ## How do I update it?
 
 Go to **Settings > SYSTEM > UPDATE FIRMWARE**. The screen shows the version you're running and offers:
@@ -85,13 +97,14 @@ Go to **Settings > SYSTEM > UPDATE FIRMWARE**. The screen shows the version you'
 - **UPDATE OVER WIFI.** Joins one of your saved WiFi networks (or asks you to pick one and type the password), checks squachwatch.com, and shows UPDATE AVAILABLE or YOU'RE UP TO DATE. Tap INSTALL. Detection and Bluetooth stay off until the board restarts.
 - **UPDATE OVER BLUETOOTH (BETA).** Only on the S3 boards (T-Watch, StickS3, Cardputer ADV, Freenove S3, T-Deck Plus, CrowPanel); the CYDs dropped it in v1.22.0 to free up memory. Open [squachwatch.com/update](https://squachwatch.com/update/) in Chrome or Edge on a computer, or Chrome on Android, and type the code the board shows. Brave blocks website Bluetooth, and iPhone and iPad browsers can't do it at all.
 - **UPDATE SQUAD.** Once one board is updated, this tells every squad board in range to update to the same version. More on that in [SquachMesh and squads](#squachmesh-and-squads).
-- **SWITCH TO.** Goes back to the version in the other firmware slot. Your settings stay.
+- **SWITCH TO.** Goes back to the version in the other firmware slot. Your settings stay. (Not on the classic ESP32 CYDs from v1.54.0: they have one big slot and a small updater, so there is no second copy to switch to.)
 
 Or just run the web flasher again. That always works, and it's the answer to any "it won't update" problem.
 
 **Things worth knowing:**
 
 - Every update has to be signed for your exact board, or it's refused. An older release than the one you're running is refused too; reinstalling the same one is allowed, because that's a repair.
+- **Classic CYDs updating to v1.54.0 over WiFi** get **MOVE + UPDATE**: the board moves onto a new storage layout (a small updater plus one bigger SquachWatch, about 900 KB more room) and then updates. Keep it plugged in. For about a tenth of a second it rewrites its storage map, and losing power at that exact moment means one USB install at squachwatch.com. Settings, log and history come along. The USB flasher installs the new layout directly.
 - After a new version starts, **leave it on for 30 seconds** so it can confirm itself. If it doesn't make it, it rolls back to the old one on its own.
 - If you have a saved WiFi network, the board checks for a newer release for a few seconds at boot and tells you (it never installs on its own). The SYSTEM row then reads UPDATE. Don't want that? **UPDATE CHECK** on the SYSTEM page turns it off.
 - Since v1.33.0, a failed WiFi update says why: the network wants you to sign in first, the network blocks squachwatch.com, the site didn't answer in time, the site is having trouble, the site wants a secure link the board can't make, the release can't be installed over the air yet, or the board ran out of memory. Each one says what to try, and some add a short code in brackets, like "(name lookup failed)", which is worth pasting into a bug report. When the router can't look up squachwatch.com, the board tries the site's fixed addresses on its own. Every failure message also tells you whether your current version is untouched (it almost always is).
@@ -105,6 +118,7 @@ Yes, a little, and I'd rather you hear it from me. Older versions of this FAQ sa
 |---|---|---|
 | **Bluetooth scan requests.** To get a device's name, the scanner sometimes asks it for more ("active" scanning). It starts passive and only asks while the room is quiet enough. Like any Bluetooth scanner that asks, the board itself is briefly visible to anything listening for those requests. | While detecting | There's no menu switch for this. |
 | **A short WiFi visit at boot.** If you've saved a WiFi network, the board joins it for a few seconds at boot, asks squachwatch.com for the latest version of its build, sets its clock over the internet, and lets go before detection starts. | Every boot, only with a saved network | **UPDATE CHECK** to OFF (Settings > SYSTEM), or remove your networks under **WIFI NETWORKS**. |
+| **NEWSROOM headlines.** With NEWS FEED on, the same boot visit also asks news.squachwatch.com for about a dozen headlines (Hacker News, CISA, EFF, OWASP releases), cleaned up there first. Nothing is sent but the request. | Every boot, only with NEWS FEED on and a saved network | It's **off by default**. Settings > SYSTEM > **NEWS FEED**. |
 | **WiFi for an update you asked for.** | Only when you tap UPDATE OVER WIFI, or accept a squad update | Don't tap it. |
 | **A Bluetooth update server.** S3 boards only. | Only while the UPDATE OVER BLUETOOTH screen is open | Leave that screen. |
 | **SquachMesh adverts.** A Bluetooth advert every 1.5 seconds with a fixed address, your Squachy's name and outfit. Messages, heads-ups and squad updates ride on it. | Only with **TRANSMIT** on | It's **off by default**, behind a warning screen that literally says THIS MAKES YOU TRACKABLE. Settings > SQUACHMESH > TRANSMIT. |
@@ -127,7 +141,7 @@ LoRa on the watches only listens; only the T-Deck Plus can send, as above. Nothi
 - **The LOG, across restarts.** Since v1.12.0 the board keeps a "black box" in its flash: about 1,800 sightings and the last hundred or so boots, including what happened if one of them was a crash. After a restart the LOG comes back with the newest sighting of up to 200 devices, in grey so it sits quietly under what's live. **CLR** on the LOG screen clears it.
 - **A microSD card, if you put one in.** Every detection is also appended to a daily CSV file on the card. No card, no file; the black box still works.
 - **Your settings**, the ignore list, saved WiFi passwords (up to six networks) and, if you use SquachMesh, your squad phrase and key.
-- **With WARDRIVE on** (boards with GPS), a log of every network and device it heard with where it heard them: in the watch's flash, or as a WiGLE file on the SD card on the other boards. See [GPS and LoRa](#gps-and-lora).
+- **With WARDRIVE on** (boards with GPS), a log of every network and device it heard with where it heard them: in the board's own flash on the T-Watch S3 Plus, T-Deck Plus and Wio Tracker, or as a WiGLE file on the SD card on the other boards. See [GPS and LoRa](#gps-and-lora).
 - **With a WiGLE key sent to it** (T-Deck Plus, T-Watch S3 Plus, Freenove S3 GPS builds), your WiGLE API name and token, so UPLOAD NOW can send the log. It only ever goes to api.wigle.net, over HTTPS, over your saved WiFi. A duress wipe forgets it.
 
 None of this leaves the board unless you plug it in and ask for it.
@@ -135,7 +149,7 @@ None of this leaves the board unless you plug it in and ask for it.
 **Who can read it:** anyone holding the board, unless you lock it. **Settings > SECURITY** has:
 
 - **PIN LOCK** with a 4, 6 or 8 digit PIN, **AUTO-LOCK** (on sleep, or after 1 to 30 idle minutes) and **LOCK AT BOOT** (on by default once you set a PIN, so a reset does not unlock it). Detection keeps running while locked; **ALERTS LOCKED** decides how much an alert shows to a stranger (FULL, TYPE ONLY or NONE).
-- **DURESS PIN.** A second PIN that looks like it unlocks the board, but first wipes it: the squad phrase and key, saved WiFi passwords, the ignore list, MY ALERTS, the devices seen on several days, the LoRa DM keys and names, the black box log and crash history, the SD card's log files (uploaded ones too), the watch's wardrive log, the WiGLE key and the FIELD JOURNAL. Then it restarts quietly and comes up looking like an ordinary, empty SquachWatch. Your other settings survive the wipe.
+- **DURESS PIN.** A second PIN that looks like it unlocks the board, but first wipes it: the squad phrase and key, saved WiFi passwords, the ignore list, MY ALERTS, the devices seen on several days, the LoRa DM keys and names, the black box log and crash history, the SD card's log and wardrive files (uploaded ones too), the wardrive log kept in flash, the WiGLE key and the FIELD JOURNAL. Then it restarts quietly and comes up looking like an ordinary, empty SquachWatch. Your other settings survive the wipe.
 - **WIPE AFTER 10.** The same wipe after ten wrong guesses.
 
 Be honest with yourself about what the PIN does: it stops a snoop who picks the board up. It does not stop someone with a USB cable and some time, because the flash can be read directly. The board tells you this when you set the PIN, too.
@@ -195,7 +209,7 @@ The buttons:
 
 - **AUTO SNOOZE** (Settings > BEHAVIOR): OFF, AFTER 5 or AFTER 10. Past its allowance a device has to come 7 dB closer than it ever has to alert again, and the allowance comes back after thirty minutes. Made for the doorbell across the street that takes your screen every time you walk past.
 - **ALERT FILTER**: ALL, MED+ or HIGH ONLY. Lower-confidence matches still go in the LOG; they just don't take over the screen.
-- **TYPE FILTER**: switch whole detection types on or off.
+- **TYPE FILTER**: switch whole detection types on or off. Smart speakers (LISTENER) and shop beacons (IBEACON) start off; voice recorders (RECORDER) start on.
 
 **Alerting on a WiFi name of your own.** Settings > **MY ALERTS** holds up to eight network names to watch for: police car routers named by unit number, a neighbour's camera, anything with a name. ADD asks for the name, then an optional label (up to 15 characters) that goes on the alert card. Plain text catches names that start with it. `*` stands for anything and `?` for one character: `veh*` catches `veh912`, `veh9??` catches `veh901` but not `veh9012`, and `*-pd-*` catches any name with `-pd-` in it. Upper and lower case are the same. A pattern needs at least two fixed characters, and under three the board warns you it will catch other people's networks too. Anyone can name a router anything, so a match means the name matched, not who owns it. The 5 GHz boards (the C5s) hear it on both bands.
 - **Spam floods.** If a type suddenly produces a pile of addresses that are heard once and never again (somebody's tracker spammer, for example), you get one alert with a "SPAM: N FAKE TAGS" banner, and then that type is logged quietly until five minutes pass without more.
@@ -254,7 +268,7 @@ A squad gets you:
 
 **GPS** comes on the **T-Watch S3 Plus**, the **T-Deck Plus** and the **Marauder V8**. The **Cardputer ADV** takes a Grove GPS (see [SMALL-BOARDS.md](SMALL-BOARDS.md)). The 2.8" CYD and the Freenove ESP32-S3 2.8" take a GPS module with their own GPS builds, which you build yourself (wiring in [PINOUT.md](PINOUT.md#gps-module-cyd-gps-builds)). Every one of them sets its clock from the GPS once it has a fix.
 
-**WARDRIVE** turns the GPS and the log on together: every WiFi network and Bluetooth device it hears, with position, logged only while it has a fresh fix. On the watch it is in WATCH SETTINGS, and the log lives in the watch's own flash: up to 125,000 sightings across restarts, saved as a file by **DOWNLOAD WIGLE FILE** on the web flasher (desktop Chrome or Edge), ready for [wigle.net](https://wigle.net/uploads). The log stays on the watch until you clear it, and a duress wipe takes it with everything else. On the other boards WARDRIVE is in Settings and writes a WiGLE file straight to the SD card (`/wigle-YYYYMMDD-HHMM.csv`), so those need a card in. Wardriving was marked not road-tested when it shipped in v1.25.0, so treat it as new.
+**WARDRIVE** turns the GPS and the log on together: every WiFi network and Bluetooth device it hears, with position, logged only while it has a fresh fix. On the watch it is in WATCH SETTINGS, and the log lives in the watch's own flash: up to 125,000 sightings across restarts, saved as a file by **DOWNLOAD WIGLE FILE** on the web flasher (desktop Chrome or Edge), ready for [wigle.net](https://wigle.net/uploads). The log stays on the watch until you clear it, and a duress wipe takes it with everything else. The T-Deck Plus and the Wio Tracker L2 Pro do the same from Settings: their log lives in their own flash too, up to 64,000 sightings, no card needed, and **DOWNLOAD WIGLE FILE** saves it the same way. (Before this, they wrote to the SD card; files already there stay on the card.) On the other boards WARDRIVE is in Settings and writes a WiGLE file straight to the SD card (`/wigle-YYYYMMDD-HHMM.csv`), so those need a card in. Wardriving was marked not road-tested when it shipped in v1.25.0, so treat it as new.
 
 **Uploading to WiGLE.** WARDRIVE opens a page with the GPS, this drive's counts and the file. Every board can upload through the web flasher's **UPLOAD TO WIGLE**, which sends the files straight from your browser to WiGLE with your API name and token. The T-Deck Plus, T-Watch S3 Plus and Freenove S3 GPS builds can also do it themselves: **SEND KEY TO MY BOARD** gives them the key over the cable, then **UPLOAD NOW** sends what is new over your saved WiFi, and **AUTO UPLOAD** does it on the charger. The CYDs and the Cardputer have no room for the HTTPS it needs.
 
@@ -270,7 +284,37 @@ That's Squachy. The detection is the *why*, Squachy is the *fun*. He reacts to w
 
 Other things hiding in Settings: the SQUACHY-DEX (a card per detection type with your record), BINGO, Squachy's diary, and DESK SETTINGS, for the desk clock that MODE opens.
 
-**Don't want him?** Use **TERMINAL MODE**: the **MODE** button on the main screen, twice (the desk, then terminal). On the StickS3 it's **Settings > BEHAVIOR > TERMINAL MODE**. It used to be called BORING MODE. It swaps him for a dashboard built for the tool itself: a LOG you can sort by time, kind, device or signal, an AIR graph, COUNTS by kind and the LATEST catch, with WATCH, HUNT, INFO and IGNORE a tap away. Detection is exactly the same, and it stays that way through restarts. MODE again brings him back.
+**Don't want him?** Use **TERMINAL MODE**: the **MODE** button on the main screen, twice (NEWSROOM, then terminal). A third press is the desk, and the desk's MODE comes back round to him. On the StickS3 it's **Settings > BEHAVIOR > TERMINAL MODE**. It used to be called BORING MODE. It swaps him for a dashboard built for the tool itself: a LOG you can sort by time, kind, device or signal, an AIR graph, COUNTS by kind and the LATEST catch, with WATCH, HUNT, INFO and IGNORE a tap away. Detection is exactly the same, and it stays that way through restarts. MODE again brings him back.
+
+## What's NEWSROOM?
+
+The first stop on **MODE**, straight from the main screen: the detection log as a late-night newscast. Every device in the room is a guest on the monitor, a serious catch is BREAKING NEWS, there are field reports, the signal weather, commercials, viewer mail from your squad and a band, and every third episode the cast goes to the movies. Detection is exactly the same as on any other screen. The [README](../README.md#newsroom) has the full tour.
+
+**It keeps interrupting with BREAKING NEWS.** It shouldn't, much: BREAKING only runs the first time the show sees a device, and again if a tracker starts following you. When it does, tap **YAH, I KNOW** in the ticker to snooze that device for an hour. Three or more at once share one ROUNDUP card.
+
+**It's 3 AM and the news turned into something weird.** That's **[sw] squachwatch**, the late-night block: white words on black, a call-in hour, a cooking show that sets itself on fire, infomercials for nothing. It runs 3 to 6 AM, and with no clock set, for twenty minutes about every two hours. **NEXT** goes back to the news, and the faint **[sw]** in the remote's bottom-left corner turns it on or off whenever you like.
+
+**Someone keeps hijacking the show.** That's the WE INTERRUPT THIS PROGRAM bit, about once an hour: one of the cast up close for a few seconds, then the show carries on. Tap to send it away early. It never cuts into movie night, BREAKING NEWS or [sw].
+
+**How do I skip something?** Tap any empty spot for the remote and press **NEXT**, or turn a segment off for good with the remote's segment keys. On the T-Deck, roll the trackball right.
+
+**How do I get back to the normal screen?** Hold anywhere for a second and a half. The **MODE** chip on the show steps on to TERMINAL MODE instead, then the desk, then Squachy.
+
+**Where do the real headlines come from?** Nowhere, until you turn on **NEWS FEED** in Settings > SYSTEM. Then, once per boot, the board asks news.squachwatch.com for about a dozen headlines (CISA, EFF, Hacker News, OWASP releases), cleaned up and with politics filtered out. See [Does it transmit anything?](#does-it-transmit-anything) for exactly what that request carries.
+
+**Why isn't it on my board?** On the StickS3, MODE is the keychain mode, so there's no show. A classic CYD still on the old two-slot layout needs its [MOVE + UPDATE](#how-do-i-update-it) first.
+
+## Movies and games from an SD card?
+
+Yes, on boards with NEWSROOM and a microSD slot: that's **SquachWatch Theater**, part of NEWSROOM since v1.56.0. Download a movie pack (the flasher's MOVIE PACK button under your board, or the zips on the [v1.55.2 release page](https://github.com/skizzophrenic/SquachWatch-CYD/releases/tag/v1.55.2)), unzip it so the `theater` folder sits at the top of a FAT32 card, put the card in and restart. Tap the show for the remote: **MOVIES** and **GAMES** list what's on the card, **SWT3K** is the show's own movie night and needs no card.
+
+**Which pack?** The regular pack is for the classic ESP32 boards (the CYDs and friends); the HD pack is for the S3 boards (Freenove S3, T-Deck Plus, MeowKit, Wio Tracker) and the Tab5. The flasher only shows the one your board plays. The S3 boards can play the regular pack too, it just looks softer.
+
+**What's in it?** Five short films with the back row heckling all the way through (Tears of Steel is (CC) Blender Foundation, mango.blender.org), five games where you pick what happens next (THE THING IN THE PINES is the long one: a campfire horror with nine endings), and bumpers for between the shows. You don't need all of it; delete what you don't want, and keep each film's files together (`.sqr`, `.cap`, `.txt`, and `.sqg` for a game).
+
+**It says NO SD CARD or the list is empty.** Cards over 32 GB come formatted exFAT, which the board can't read: format it FAT32 with a tool like Rufus (that erases the card). Check the folder is `theater` at the top of the card, not inside another folder. No NEWSROOM at all on a classic CYD? It's still on the old layout: run MOVE + UPDATE from Settings, one time.
+
+**Can I make my own?** Yes: `tools/theater/` has the scripts that turn a video into a reel and a story into a game. The web emulator has no card, so test on the board. **Stuck in a game?** Tap **TV** on the strip at the bottom for the remote, then NEWSROOM.
 
 ## Is this legal?
 

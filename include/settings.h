@@ -63,6 +63,12 @@ namespace Settings {
 
     uint8_t    paletteIndex();
     void       cyclePalette();       // advances+wraps, persists, applies to Theme
+    // The Settings screen's folded groups (one bit per group), and the board
+    // defaults its changed-dots compare against.
+    uint16_t   foldMask();
+    void       setFoldMask(uint16_t m);
+    bool       defaultRotationLock();
+    uint8_t    defaultAlertSkin();
 
     Background background();
     void       cycleBackground();    // advances+wraps, persists (saved by tick() once the taps stop)
@@ -77,6 +83,10 @@ namespace Settings {
     // every drawing routine works unchanged.
     void       deskActive(bool on);   // also remembered, so a board switched off on the desk comes back to it
     bool       deskWanted();
+    // SIGNAL MODE (the show), remembered the same way: a board switched off
+    // on the show comes back to it.
+    void       signalActive(bool on);
+    bool       signalWanted();
     void       cycleDeskBackground();
     void       cyclePrevDeskBackground();
     // The desk's own pick, for the DESK MODE page's row -- background() only
@@ -472,6 +482,13 @@ namespace Settings {
     // message. ON by default. Key "loraMsgSnd".
     bool        loraMsgSound();
     void        toggleLoraMsgSound();
+    // LOOK: how busy the LORA page is. 0 FANCY (every effect, the default),
+    // 1 CALM (same layout, no sparkle), 2 PLAIN (a NODES HEARD list in place
+    // of the radar), 3 CHATS (one numbers line and a tall chat window).
+    // Key "loraLook".
+    uint8_t     loraLook();
+    void        cycleLoraLook();                 // FANCY -> CALM -> PLAIN -> CHATS -> FANCY
+    const char* loraLookName();
     // SAVE CHATS: the LoRa chats kept in flash through a restart (the T-Deck,
     // include/lora_chat_store.h). ON by default. Key "loraSaveCh". Flipping
     // it is not enough on its own: the caller tells Lora::saveChatsChanged().
@@ -539,6 +556,9 @@ namespace Settings {
     const char* lightColorName();
     uint8_t     lightBrightness();       // 1..7, caps everything
     void        cycleLightBrightness();
+    // The console's LIGHT <color>: on, solid, that color, full brightness.
+    // False if there is no such color.
+    bool        lightShow(const char* name);
 
     // REMOTE UPDATE: whether a squad update nudge over SquachMesh may start
     // an update on this board. OFF by default -- a board in a pocket that
@@ -551,6 +571,12 @@ namespace Settings {
     // at boot to ask the site for a newer release. Tells, never installs.
     bool        updateCheck();
     void        toggleUpdateCheck();
+
+    // NEWS FEED: while the boot check is on the saved WiFi, also fetch real
+    // headlines for NEWSROOM from news.squachwatch.com (news_feed.h). Off
+    // from new: it is the board asking a server for something, if only that.
+    bool        newsFeed();
+    void        toggleNewsFeed();
 
     // TIME ZONE: an index into Clock's zone table, applied at load and on
     // every change. UTC until somebody picks one; timeZoneChosen() says
@@ -616,6 +642,11 @@ namespace Settings {
     // included -- it's the "matched a signature but not a specific
     // brand" fallback, not a type someone would want to blanket-mute.
     bool     typeEnabled(DetectionType t);
+    // Voice recorders: LISTENER devices with a switch of their own that
+    // arrives ON. Somebody recording a room is worth knowing about even for
+    // an owner who keeps speakers muted (see isRecorderVendor()).
+    bool     recordersEnabled();
+    void     toggleRecorders();
 
     // How big Squachy is drawn, as a percentage of the size the layout
     // would otherwise give him. SMALL 70, MEDIUM 85, LARGE 100.

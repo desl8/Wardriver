@@ -17,7 +17,7 @@ the glitchy SquachWatch wordmark.
 <p align="center">
   <a href="https://squachwatch.com/emulator/" title="Drive it in your browser">
     <img src="docs/demo.gif" width="640"
-         alt="SquachWatch booting, Squachy in the VOID EYE costume on the synthwave sunset, a Flock camera detection card, his reaction to it, and a visiting SquachWatch walking on to say hello">
+         alt="SquachWatch booting with the Cold Open: static, WE INTERRUPT, the painted Squachy and THIS IS SQUACHWATCH; then NEWSROOM, with the anchor desk and BREAKING NEWS for a drone; then Squachy as the SHAMBLER zombie on the synthwave sunset, a Flock camera detection card, his reaction, and a visiting SquachWatch in VOID EYE saying hello; and last, the signal hijacked by Kittens up close, yelling about a file called PASSWORDS">
   </a>
 </p>
 
@@ -28,19 +28,20 @@ the glitchy SquachWatch wordmark.
   <a href="https://squachwatch.com/emulator/"><b>Click it to drive it in your browser &rarr;</b></a>
 </p>
 
-## Three modes: Squachy, the desk, or just the data
+## Four modes: Squachy, the desk, the data, or the news
 
 <p align="center">
   <img src="docs/modes.png" width="880"
        alt="The same board in its three modes: Squachy on the main screen, the desk clock, and TERMINAL MODE's dashboard of windows">
 </p>
 
-The **MODE** button, bottom right, steps through three ways of using the same
+The **MODE** button, bottom right, steps through four ways of using the same
 detector. Detection never changes between them; only the screen does.
 
 - **Normal.** Squachy, the counters, the backgrounds and the pets. The fun one.
-- **Desk.** A big clock with Squachy under it, a focus timer, and a small card
-  when something turns up. Made to sit on a desk all day.
+- **NEWSROOM.** The detection log as a late-night newscast: every device in
+  the room is a guest, a serious catch is BREAKING NEWS, and every third
+  episode the cast goes to the movies. See [NEWSROOM](#newsroom) below.
 - **TERMINAL MODE.** No mascot, no animation: a desktop of windows built for
   people who want the tool. A **LOG** of every device you can sort by time,
   kind, device or signal (tap a heading, tap again to flip it), an **AIR**
@@ -51,24 +52,28 @@ detector. Detection never changes between them; only the screen does.
   seconds with the processor slowed down. Scanning carries on at full speed,
   and a touch, a key or a new catch wakes it at once. (Not on the Tab5 or
   the 7" CrowPanel.)
+- **Desk.** A big clock with Squachy under it, a focus timer, and a small card
+  when something turns up. Made to sit on a desk all day.
 
-From the main screen MODE opens the desk; MODE on the desk goes to TERMINAL
-MODE; MODE there brings Squachy back. (On the StickS3 that button is FOB, its
-keychain mode, so TERMINAL MODE is a row in its Settings instead.)
+From the main screen MODE opens NEWSROOM; the MODE chip on the show goes to
+TERMINAL MODE; MODE there opens the desk; MODE on the desk brings Squachy
+back. (On the StickS3 that button is FOB, its
+keychain mode, so TERMINAL MODE is a row in its Settings instead, and NEWSROOM
+is not on it.)
 
 ## What it detects
 
 | Type | What | How |
 |---|---|---|
-| `FLOCK` | Flock Safety ALPR cameras | 49 WiFi OUI prefixes + `flock-` and bare `Flock` SSIDs + BLE names (Flock, Penguin, Pigvision, a bare ten-digit battery serial) + company ID `0x09C8` + Flock's own BLE service UUID |
-| `AXON` | Axon body cameras, TASERs, LE equipment | 3 WiFi OUI + SSID prefixes `AB2-`/`AB3-`/`AB4-`/`AXON-` |
-| `META` | Camera glasses — Ray-Ban Meta, Snap Spectacles | BLE service UUID `0xFD5F` + Meta / Luxottica / Snap company IDs |
+| `FLOCK` | Flock Safety ALPR cameras | 49 WiFi OUI prefixes + `flock-` and bare `Flock` SSIDs + BLE names (Flock, Penguin, Pigvision, a bare ten-digit battery serial) + company ID `0x09C8` + Flock's own BLE service UUID + the two factory-default addresses of a not-yet-set-up Flock radio |
+| `AXON` | Axon body cameras, TASERs, LE equipment, and other police body and in-car video (BodyWorn, VIEVU, PRO-VISION, Zepcam, Digital Barriers) | WiFi OUI + SSID prefixes `AB2-`/`AB3-`/`AB4-`/`AXON-` |
+| `META` | Camera glasses — Ray-Ban Meta, Snap Spectacles | BLE service UUID `0xFD5F` + Meta / Luxottica / Snap company IDs + Snap's own WiFi OUI |
 | `SKIMMER` | Bluetooth card skimmers (HC-05/06/03, RN42, BT04-A) | BLE advertised-name match + SPP UUID `0x1101` + 3 OUI |
 | `RAVEN` | Raven gunshot detector | Any service UUID from `0x3100` to `0x3500` |
 | `AIRTAG` | Apple AirTag / Find My trackers | Company ID `0x004C` + Find My payload check |
-| `DRONE` | Remote ID drones | Remote ID in a BLE advert's service data (`0xFFFA`) or in a WiFi beacon's vendor element, then the ASTM F3411 message **decoded** — aircraft position, altitude, serial, and the operator's location |
-| `ALPR` | Motorola Solutions / Genetec plate readers | 7 WiFi OUI (5 Motorola, 2 Genetec) |
-| `CAMERA` | Generic / covert IP cameras | 17 WiFi OUI (Wyze, Amazon, Tuya, Verkada, Avigilon, Axis, …) |
+| `DRONE` | Remote ID drones, and police and military drones (Teal, Shield AI) | Teal and Shield AI WiFi OUI; Remote ID in a BLE advert's service data (`0xFFFA`) or in a WiFi beacon's vendor element, then the ASTM F3411 message **decoded** — aircraft position, altitude, serial, and the operator's location |
+| `ALPR` | Plate readers and traffic cameras: Motorola Solutions, Genetec, Carmen, Redflex | WiFi OUI (Motorola, Genetec, Carmen ANPR, Redflex) |
+| `CAMERA` | Generic / covert IP cameras, action and 360° cameras | WiFi OUI (Wyze, Amazon, Tuya, Verkada, Avigilon, Axis, Dahua, EZVIZ, Insta360, …) + Verkada's, GoPro's and Insta360's Bluetooth IDs and Axis's company ID |
 | `SAMSUNG_TAG` | Samsung Galaxy SmartTag / SmartTag+ | BLE service UUID `0xFD5A` |
 | `GOOGLE_TAG` | Google Find My Device trackers (Chipolo, Pebblebee, Moto Tag) | BLE service UUID `0xFEAA` |
 | `TILE` | Tile BLE trackers | BLE service UUID `0xFEED` / `0xFEEC` |
@@ -77,15 +82,16 @@ keychain mode, so TERMINAL MODE is a row in its Settings instead.)
 | `EVILTWIN` | Rogue / spoofed access points | One SSID beaconing from two BSSIDs that disagree about encryption |
 | `IBEACON` | Retail proximity beacons | Exact Apple header `4C 00 02 15` — **off by default**, see below |
 | `MY ALERT` | WiFi networks whose names match your own patterns | Settings → MY ALERTS; see [Alert controls](#alert-controls) |
-| `HACKER` | Flipper Zero, Pwnagotchi, WiFi Pineapple, ESP deauthers | Flipper Zero's service UUIDs `0x3081`–`0x3083` and its name (not Flipper's company ID or OUI, which the BUSY Bar desk sign uses); the Pwnagotchi's own beacon payload; `Pineapple_` and `pwned` SSIDs |
-| `LISTENER` | Smart speakers with microphones (Sonos, HomePod; Echo and Google speakers only while being set up) | 15 Sonos WiFi OUI, Sonos company ID `0x05A7` and UUID `0xFE07`, a HomePod's "Hey Siri" block, the `GoogleHome` setup hotspot — **off by default**, see below |
+| `HACKER` | Flipper Zero, Pwnagotchi, WiFi Pineapple, ESP deauthers, wardrivers (WardriveESP, GhostESP, Piglet), a Biscuit | Flipper Zero's service UUIDs `0x3081`–`0x3083` and its name (not Flipper's company ID or OUI, which the BUSY Bar desk sign uses); the Pwnagotchi's own beacon payload; `Pineapple_` and `pwned` SSIDs |
+| `LISTENER` | Smart speakers with microphones (Sonos, HomePod; Echo and Google speakers only while being set up) | 15 Sonos WiFi OUI, Sonos company ID `0x05A7` and UUID `0xFE07`, a HomePod's "Hey Siri" block, the `GoogleHome` setup hotspot — **off by default**, see below. PLAUD AI voice recorders (company ID `0x0FB2` + their OUI) have a **RECORDER** switch of their own, **on by default** |
 | `LORAWAN` | A LoRaWAN operator's network in range (a utility's meters, city sensors, The Things Network) | LoRa boards only, with LORA set to LORAWAN: the DevAddr prefix of a data frame, looked up in the LoRa Alliance NetID registry. One alert per operator, not per device |
 
 ### Confidence is per signature, not per type
 
 Every hardware prefix in the firmware was checked against the IEEE registry
 rather than against other detectors. Of 97 rows: **33 High, 4 Medium, 60
-Low**.
+Low** at the time; today, with everything added since, it is 338 rows:
+**180 High, 94 Medium, 64 Low**.
 
 That grading matters most on `FLOCK`, where exactly **one** of 49 prefixes is
 registered to Flock Safety and the rest are the generic chip and module
@@ -104,7 +110,9 @@ volume. One shop can put more beacons in range than this device would
 otherwise see all week. It is one tap away in `TYPE FILTER`.
 
 `LISTENER` ships switched off too: a speaker on your own kitchen counter is
-not news. Turn it on for a hotel or rental check. It counts in the main
+not news. Turn it on for a hotel or rental check. Voice recorders are the
+exception: RECORDER is its own row in `TYPE FILTER` and starts on, since
+nobody leaves one running in a room by accident. It counts in the main
 screen's CAM column, with the cameras, because that is the question the
 column answers in a strange room: what in here is recording? Sonos is
 certain as the maker and likely as a microphone (a few Sonos models have
@@ -119,8 +127,12 @@ is the board everything here is designed on: built-in 320×240 TFT,
 resistive touch, a microSD slot and an RGB light, and nothing else to add.
 No GPS, no extra modules; the board is the whole device. Every board below
 is on the [web flasher](https://squachwatch.com/). BETA means it runs the
-whole firmware but has had fewer hours on it. The longer answer is in
-[docs/FAQ.md](docs/FAQ.md).
+whole firmware but has not passed the release check yet. A board loses
+BETA when all three are true: it has been on the flasher for at least two
+releases; someone has run the current release on the real board (it boots,
+touch or buttons work, it scans, and it stays up a full day without a
+crash); and no open bug report is about that board alone. The longer
+answer is in [docs/FAQ.md](docs/FAQ.md).
 
 | Board | Flasher | Worth knowing |
 |---|---|---|
@@ -130,23 +142,28 @@ whole firmware but has had fewer hours on it. The longer answer is in
 | 3.2" resistive — Freenove FNK0103 | Yes | IPS screen |
 | RL Phantom 2.4" — ESP32-2432S024R | Yes | Status light on the front |
 | AWOK 2.4" — ESP32 Marauder v6.1 | Yes | |
-| 3.5" resistive / capacitive — ESP32-3248S035R / C | BETA | |
+| 3.5" resistive / capacitive — ESP32-3248S035R / C | Yes | |
 | ESP32-32E 2.8" / 3.5" — E32R28T / E32R35T | Via another build | Takes the 2.8" CYD ILI9341 build and the 3.5" resistive one; type the code into the flasher's board finder. The 2.8" also has a build of its own that reads its battery: `pio run -e cyd-e32r28t -t upload` |
-| Freenove ESP32-S3 2.8" — FNK0104B | BETA | Capacitive touch, SDMMC card slot, WS2812 light, battery connector. Torn screen? On the flasher, untick 80 MHz under Advanced for the 40 MHz build. A GPS module on its UART port works with the `freenove-s3-gps` build (build it yourself). Pins in [docs/PINOUT.md](docs/PINOUT.md) |
+| Freenove ESP32-S3 2.8" — FNK0104B | Yes | Capacitive touch, SDMMC card slot, WS2812 light, battery connector. Runs its screen at 40 MHz, the flasher's default and the one to use. 80 MHz under Advanced is a little faster but flickers or tears on some of these panels. A GPS module on its UART port has its own row on the flasher's test list (?lab=1) for now, tested by imubergeek, also on 40 MHz by default. Pins in [docs/PINOUT.md](docs/PINOUT.md) |
 | Freenove ESP32-S3 4.0" — FNK0104S | BETA (build it yourself) | The 2.8"'s board with a 320×480 ST7796: `pio run -e freenove-s3-40 -t upload`. Not on the flasher yet |
 | Freenove ESP32-S3 3.5" — FNK0104N | BETA | The black 3.5": a 320×480 panel on its own QSPI driver, capacitive touch, SDMMC card slot, WS2812 light, battery connector. Big text, and pets at double size |
 | Elecrow CrowPanel Advance 7.0 | BETA | 800×480, drawn at 400×240 doubled on purpose. Has a buzzer, silent unless you switch it on. [docs/CROWPANEL7.md](docs/CROWPANEL7.md) |
-| RockBase NM-CYD-C5 | BETA | The 2.8" CYD's glass on an ESP32-C5, the first RISC-V chip here. Scans **5 GHz** too (WIFI BANDS in Settings). [docs/NM-CYD-C5.md](docs/NM-CYD-C5.md) |
-| Marauder V8 (justcallmekoko) | BETA | The ESP32-C5 Marauder: 2.8" screen, GPS for **wardriving** to the SD card (a WiGLE file), and a battery gauge. Scans 5 GHz too |
+| RockBase NM-CYD-C5 | Yes | The 2.8" CYD's glass on an ESP32-C5, the first RISC-V chip here. Scans **5 GHz** too (WIFI BANDS in Settings). [docs/NM-CYD-C5.md](docs/NM-CYD-C5.md) |
+| Marauder V8 (justcallmekoko) | Yes | The ESP32-C5 Marauder: 2.8" screen, GPS for **wardriving** to the SD card (a WiGLE file), and a battery gauge. Scans 5 GHz too |
 | Waveshare ESP32-C5-Touch-LCD-3.5 | BETA (build it yourself) | An ESP32-C5 with a 3.5" 320×480 capacitive touchscreen, speaker and battery. Scans 5 GHz too. `pio run -e ws-c5-35 -t upload`, or `ws-c5-35-gps` with Waveshare's LC76G GPS on the header. [docs/WAVESHARE-C5-35.md](docs/WAVESHARE-C5-35.md) |
 | Waveshare ESP32-C5-Touch-LCD-2.8 | BETA | An ESP32-C5 with a 2.8" capacitive touchscreen and 32 MB flash. Scans 5 GHz too. Not yet on the flasher: `pio run -e waveshare-c5-28 -t upload`. [docs/WAVESHARE-C5-28.md](docs/WAVESHARE-C5-28.md) |
-| LilyGo T-Deck Plus | BETA | ESP32-S3 handheld: 2.8" screen, capacitive touch, a real keyboard that types into the message and password screens, speaker, GPS for **wardriving**, SD card, 2000 mAh battery, and **LoRa**: it listens to Meshtastic and MeshCore at once like the T-Watch, and can **send** to their public channels from the keyboard (off until you turn on LORA TX), with private messages too. The trackball moves a cursor through every screen and presses where it is; Backspace is BACK. LoRa details in [docs/LORA.md](docs/LORA.md#on-the-lilygo-t-deck-plus), pins in [docs/PINOUT.md](docs/PINOUT.md) |
-| MeowKit-S3 (the Kickstarter MeowKit) | BETA | ESP32-S3 handheld: 320×240 screen, capacitive touch, joystick and A/B buttons that drive the cursor (A presses, B is BACK), the power button for POCKET MODE, battery readout, SD card. On the web flasher: pick the CH340 port when the browser asks. Back its own firmware up first if you may want it back. [docs/MEOWKIT.md](docs/MEOWKIT.md) |
+| LilyGo T-Deck Plus | Yes | ESP32-S3 handheld: 2.8" screen, capacitive touch, a real keyboard that types into the message and password screens, speaker, GPS for **wardriving**, SD card, 2000 mAh battery, and **LoRa**: it listens to Meshtastic and MeshCore at once like the T-Watch, and can **send** to their public channels from the keyboard (off until you turn on LORA TX), with private messages too. The trackball moves a cursor through every screen and presses where it is; Backspace is BACK. LoRa details in [docs/LORA.md](docs/LORA.md#on-the-lilygo-t-deck-plus), pins in [docs/PINOUT.md](docs/PINOUT.md) |
+| MeowKit-S3 (the Kickstarter MeowKit) | Yes | ESP32-S3 handheld: 320×240 screen, capacitive touch, joystick and A/B buttons that drive the cursor (A presses, B is BACK), the power button for POCKET MODE, battery readout, SD card. On the web flasher: pick the CH340 port when the browser asks. Back its own firmware up first if you may want it back. [docs/MEOWKIT.md](docs/MEOWKIT.md) |
 | Seeed Studio Wio Tracker L2 Pro (LCD) | BETA | 320×240 touch, Wi-Fi and BLE, GPS, microSD, speaker and SX1262. Tap the LoRa compose field to type a channel message or DM. [Board notes and build instructions](docs/WIO-TRACKER-L2-PRO.md) |
-| M5Stack StickS3 | BETA | 1.14" screen, landscape, two buttons. A keychain: shake and knock poke Squachy, FOB MODE. [docs/SMALL-BOARDS.md](docs/SMALL-BOARDS.md) |
-| M5Stack Cardputer ADV | BETA | Driven from its keyboard, with hotkeys. Not the original Cardputer. SD card, the XL mod EXT screen, and a Grove GPS for **wardriving**. [docs/SMALL-BOARDS.md](docs/SMALL-BOARDS.md) |
-| LilyGo T-Watch S3 / S3 Plus | BETA | On your wrist, with a battery and a buzz. Listens to **LoRa**; the S3 Plus adds **GPS**. See [On the watch](#on-the-watch) |
-| M5Stack Tab5 | BETA | 5" 1280×720 tablet on an ESP32-P4, whose radio is a separate ESP32-C6. WiFi and Bluetooth detection both work. On its first boot it offers a one-time update for the radio chip (about 15 seconds; keep it plugged in). No SD, sound or battery yet. [docs/TAB5.md](docs/TAB5.md) |
+| M5Stack StickS3 | Yes | 1.14" screen, landscape, two buttons. A keychain: shake and knock poke Squachy, FOB MODE. [docs/SMALL-BOARDS.md](docs/SMALL-BOARDS.md) |
+| M5Stack Cardputer ADV | Yes | Driven from its keyboard, with hotkeys. Not the original Cardputer. SD card, the XL mod EXT screen, and a Grove GPS for **wardriving**. [docs/SMALL-BOARDS.md](docs/SMALL-BOARDS.md) |
+| LilyGo T-Watch S3 / S3 Plus | Yes | On your wrist, with a battery and a buzz. Listens to **LoRa**; the S3 Plus adds **GPS**. See [On the watch](#on-the-watch) |
+| M5Stack Tab5 | Yes | 5" 1280×720 tablet on an ESP32-P4, whose radio is a separate ESP32-C6. WiFi and Bluetooth detection both work. On its first boot it offers a one-time update for the radio chip (about 15 seconds; keep it plugged in). Reads a microSD card (the HD movie pack), and Alley Cat is built in. No sound or battery yet. [docs/TAB5.md](docs/TAB5.md) |
+| Elecrow CrowPanel Advanced 10.1" ESP32-P4 | Community, test list (?lab=1) | 1024×600 touchscreen on an ESP32-P4 with an ESP32-C6 radio: the Tab5's build in a bigger frame. WiFi and Bluetooth detection both work. Tested by ak-rex. `pio run -e crowpanel-p4`. [docs/CROWPANEL-P4.md](docs/CROWPANEL-P4.md) |
+| 2.4" CYD with an ST7789 — ESP32-2432S024R | Community, test list (?lab=1) | The RL Phantom's wiring with an ST7789 screen. Tested by IMXNOOBX |
+| Hosyond / LCDWiki 4.0" CYD — E32R40T | Community, test list (?lab=1) | 320×480 ST7796S, resistive touch, speaker. Tested by mjwgeek |
+| M5Stack Cardputer Zero | BETA, Linux app ([download](#cardputer-zero)) | Not firmware: SquachWatch as a Linux program on the Cardputer Zero (Raspberry Pi CM0). **Needs a USB WiFi adapter that supports monitor mode**: the built-in WiFi can't sniff, so without one it only sees Bluetooth. Grove GPS and the Cap LoRa-1262 optional. By Bratag-labs. See [Cardputer Zero](#cardputer-zero) |
+| ZLX-ESP32-2 | Community, test list (?lab=1) | An ESP32-C5 with a 2.8" ST7789 and resistive touch, GPS header, speaker. Scans 5 GHz too. Tested by Alpine74Rocket |
 
 Board builds and their confirmed hardware support are listed in
 `platformio.ini`. Compatible variants can share an environment when runtime
@@ -161,10 +178,24 @@ from your browser:
 **[https://squachwatch.com/](https://squachwatch.com/)**
 
 Works in Firefox, Chrome, Edge, or Brave on desktop. Pick your board from
-the list (it is grouped by family, and there is a box for the code printed
-on the back if you are not sure which you have), plug in, click Connect &
-Install, done. Leave the page open a moment afterwards: once the board
+the list, or search it by name, the code printed on its back, its maker or
+what it has ("keyboard", "gps lora"). Not sure? Plug it in and press
+**PLUG IN & FIND MY BOARD**: the flasher reads the chip and picks the board,
+with a sparkle. Then click Connect & Install, done. Leave the page open a moment afterwards: once the board
 reaches its main screen, the page sets its clock and time zone.
+
+### Cardputer Zero
+
+The Cardputer Zero runs Linux, so there is nothing to flash: SquachWatch is an app you install on it, and it opens from the Zero's app menu.
+
+> **You need extra hardware: a USB WiFi adapter that supports monitor mode**, in the Zero's USB-A port. The Zero's own WiFi can't listen in monitor mode, so without the adapter SquachWatch only sees Bluetooth. Tested: the EDUP EP-AX1672 (MediaTek MT7921AU, 2.4 and 5 GHz).
+
+1. Download **[squachwatch-cardputer-zero_arm64.deb](https://github.com/skizzophrenic/SquachWatch-CYD/releases/latest/download/squachwatch-cardputer-zero_arm64.deb)** (also on every [release](https://github.com/skizzophrenic/SquachWatch-CYD/releases), and on [squachwatch.com](https://squachwatch.com/) under LINUX APP).
+2. Put the Zero on your WiFi, plug in the adapter, and copy the file over: `scp squachwatch-cardputer-zero_arm64.deb user@cardputer:` (your Zero's user name and address).
+3. Install it: `ssh -t user@cardputer "sudo apt install ./squachwatch-cardputer-zero_arm64.deb"`
+4. Open **SquachWatch** from the Zero's app menu.
+
+To update, download the new file and install it the same way. Optional: a Grove GPS for wardriving. Everything else (the speaker fix, keys, building it yourself) is in [cardputer-zero/README.md](cardputer-zero/README.md). It is BETA until it has passed the [three checks](docs/FAQ.md#which-board-should-i-buy) on a real Zero.
 
 ## Build
 
@@ -196,13 +227,34 @@ Your settings, PIN and squad stay put whichever way you go.
 |---|---|---|
 | **UPDATE OVER WIFI** | Settings → SYSTEM → UPDATE FIRMWARE | Every board except the StickS3 (it has no way to type a password, so it updates over Bluetooth) and the Tab5 (not yet). It joins a saved network (or lists the ones in range and takes the password) and downloads the release for its exact board from squachwatch.com |
 | **UPDATE OVER BLUETOOTH (BETA)** | The same screen, then [squachwatch.com/update](https://squachwatch.com/update/) in a desktop browser | The T-Watch S3 and the other ESP32-S3 boards. Every other board dropped it to make room |
-| **USB** | The [web flasher](https://squachwatch.com/) | Every board, and the way back if the other two can't get through |
+| **USB** | The [web flasher](https://squachwatch.com/) | Every board, and the way back if the other two can't get through. **USB LINK** on UPDATE FIRMWARE shows a QR code for this board's own flasher link (`squachwatch.com/?board=<build>`), which opens the flasher with your board already picked |
 | **UPDATE SQUAD** | The same screen | Tells your squad to update themselves; see [Updating the squad](#updating-the-squad) |
 
 Every over-the-air update is signed, and a board refuses anything not signed
 by this project or not built for its own board. A new version starts on trial: if
 it crashes or loses power in its first 30 seconds the board goes back to
 the one it had, and **SWITCH TO** on the same screen goes back by hand.
+While it downloads, the screen turns into a broadcast: "UPDATE IN PROGRESS.
+DON'T TOUCH THAT DIAL." (on boards with PSRAM, and on every classic board,
+whose updater draws it; the others keep the plain progress bar).
+
+### More room on the classic boards (v1.54.0)
+
+The ESP32 CYDs and their cousins (every 2.4", 2.8", 3.2", 3.5" and 4.0" CYD,
+the AWOK and the RL Phantom) used to keep two copies of SquachWatch, each
+in 1.9 MB, and were 96% full. From v1.54.0 they keep a small **updater**
+(1 MB) and one **2.75 MB** SquachWatch: about 900 KB more room, which is
+where the boot intro came from. Your settings, log and history come along.
+
+- **Over WiFi:** the first update to v1.54.0 offers **MOVE + UPDATE**. It
+  downloads the updater, rewrites the board's storage map (about a tenth of
+  a second, under a red DO NOT UNPLUG screen), restarts into the updater,
+  and the updater downloads the new SquachWatch. **Keep it plugged in**: a
+  power cut during that tenth of a second means one USB install.
+- **Over USB:** the flasher installs the new layout directly.
+- **SWITCH TO** goes away on these boards: there is one SquachWatch, not
+  two. If an update fails, the updater keeps trying, and the flasher always
+  works.
 
 When a WiFi update can't get through, the screen says which thing is in the
 way: a hotel or school network that wants a sign-in page first, a network
@@ -229,6 +281,14 @@ the **Look for updates every boot** box is the same switch as UPDATE CHECK.
 Until you install it, the SYSTEM row reads UPDATE and UPDATE FIRMWARE names
 the version.
 
+**NEWS FEED** on the SYSTEM page (off from new) rides along on that boot
+visit: the board also asks news.squachwatch.com for about a dozen real
+headlines from Hacker News, CISA, EFF and OWASP's tool releases, already
+cleaned up and filtered there (tools/news-feed). NEWSROOM then runs them
+along the bottom as HEADLINES, and the anchor reads one on THE WIRE.
+Headlines older than a day and a half drop out. It only ever fetches at
+boot, so a board left running for days shows the show's own news after that.
+
 **WIFI NETWORKS** on the SYSTEM page is where the board keeps the networks it
 knows: up to six, with USE marking the one it tries first. ADD picks one from
 a scan and takes the password on the board's keyboard; it is not checked by
@@ -242,8 +302,12 @@ none of the saved networks is in range. REMOVE takes one off the list.
 ## Usage
 
 1. Plug the CYD into USB-C.
-2. The splash runs for a second and a half, stamped with the build's own
-   version (from `git describe`, so a working-tree build says so).
+2. **Cold Open** plays: a pirate broadcast on CH 1337, Squachy talking to
+   camera, the SQUACHWATCH banner with the build's own version (from
+   `git describe`, so a working-tree build says so), then straight to the
+   main screen. About 6.5 seconds on power-on and on the first boot of a
+   new version, 3.6 when the board restarts itself; a tap skips it. After
+   a crash the old splash comes back with the crash card instead.
 3. The main screen appears: your chosen background, Squachy, and a counter
    button along the top for each kind of thing in range. He says something
    reassuring every thirty seconds.
@@ -256,7 +320,7 @@ none of the saved networks is in range. REMOVE takes one off the list.
    - **`[ LOG ]`** — open the detection log, each device once. It survives
      a restart: about 1,800 sightings are kept in flash.
    - **`[ MODE ]`** — the next mode: the desk clock, then TERMINAL MODE,
-     then back to Squachy (see [Three modes](#three-modes-squachy-the-desk-or-just-the-data)).
+     then NEWSROOM, then back to Squachy (see [Four modes](#four-modes-squachy-the-desk-the-data-or-the-news)).
    - On the LOG screen the third button is **`[ CLR ]`** — wipe the log and return.
 
    A tap near the left or right edge of the main screen changes the
@@ -279,6 +343,15 @@ the clock is set). Each row is CSV: `time,type,rssi,mac,channel,vendor,name`,
 where the time is UTC once the clock is set and milliseconds since boot
 before that. Boards with GPS add `lat,lon,accuracy` columns, filled in
 while they have a fresh fix.
+
+**Settings** sorts its rows into cards, one per group, each with a
+coloured strip that names it and sums it up ("2 OF 5 ON"). Tap a strip to
+fold the card away; it stays folded. A row you have changed from its
+default wears a dot, and its card's strip grows a **RESET** chip that puts
+just that group back. **RESTORE DEFAULTS** on the SYSTEM page puts every
+setting back, keeping your squad, WiFi networks, MY ALERTS, log and
+unlocks. Removing a saved network, a MY ALERT or an ignored device happens
+at once, with a six-second **UNDO** strip in case your thumb slipped.
 
 ### The clock
 
@@ -329,7 +402,7 @@ set pieces two Squachys act out follow the same setting.
        alt="Desk mode: the date and time in big digits over the fire scene with Squachy talking below; a catch appears as a small card; a squad message drops out from behind the clock with the sender's polaroid; the focus timer starts; the LOG shows real times; the time zone card asks once.">
 </p>
 
-**MODE** on the main screen turns the board
+**MODE** from TERMINAL MODE turns the board
 into the thing beside the keyboard: your background, the date and the time in big seven-segment
 digits on a plate over it, Squachy underneath doing what he does, and a
 focus timer. **FOCUS 25** starts twenty-five minutes: the scene clears, he
@@ -362,6 +435,106 @@ opens it too):
 | **SQUAD ON DESK** | Whether visiting squad members turn up under the clock at all. OFF by default |
 | **HOW MANY** | How many of them, the same choices as the SquachMesh menu's CROWD. Follows CROWD until you change it |
 | **VISITOR** | With one visitor: CHATS (the two of them talk in place, bigger, with their words up on the clock) or FULL VISIT (the main screen's whole visit: walk in, high five, set pieces, emotes) |
+
+### NEWSROOM
+
+<p align="center">
+  <img src="docs/newsroom.gif" width="640"
+       alt="NEWSROOM on a 2.8 inch CYD: the TONIGHT headlines and the HTP NEWS logo over a turning globe; Squachy at the anchor desk with a COMING UP list; BREAKING NEWS in big block letters on a red band, then a DRONE alert card with TAP FOR MORE INFO; the anchor reading an OWASP release off the wire; movie night from the back row, five heads in the dark heckling the screen; and a rainbow shooting star with The More You Know written along its trail.">
+</p>
+
+**MODE** on the main screen turns the board into a late-night news channel
+about the room it's in. Detection is exactly the same as on every other
+screen; the show is the log told better. It stays on through restarts until
+MODE moves you on to TERMINAL MODE.
+
+<p align="center">
+  <img src="docs/sw.gif" width="640"
+       alt="[sw] squachwatch on a 2.8 inch CYD: white words on black; the late-night call-in set with a caller in signal bars and then Kittens on line 2; the [sw] KITCHEN going up in flames until colour bars and TECHNICAL DIFFICULTIES; an ad for this ad zooming into itself; then WE INTERRUPT THIS PROGRAM and Kittens up close, yelling about a file called PASSWORDS.">
+</p>
+
+- **The desk.** Squachy or one of ten other anchors (each with a shift: the
+  Elder on mornings, Dale or Nightdesk late, Captain Signal on weekends)
+  reads the night's stories. Each catch walks on as a guest on the monitor
+  over the anchor's shoulder, played by Squachy in a costume for its kind.
+  **TAP FOR MORE INFO** opens its real alert card, and BACK returns to the
+  show where it left off.
+- **Between stories.** Field reports, case files, BY THE NUMBERS, the signal
+  weather (WiFi by channel), the staff's own segments (Signal Traffic, The
+  Markets, In Memoriam, Corrections, Cold Case and more), commercials for
+  the outfits and pets, viewer mail from your squad, bloopers, and the band
+  playing out. The lines come off a deck, so nobody repeats until the rest
+  have been said.
+- **BREAKING NEWS.** A serious catch cuts in, but only the first time the
+  show sees that device, and again if a tracker starts following you.
+  Repeats stay in the log and the stories. Its WHAT TO DO card has a
+  **YAH, I KNOW** button in the ticker: a tap snoozes that device for an
+  hour, the same as SNOOZE on the alert card. Three or more at once share
+  one ROUNDUP.
+- **Movie night.** Every third episode: a feature picked from what the board
+  heard tonight, a 1950s safety short, trailers and serials, heckled from
+  the back row. **SWT3K** on the remote stays at the movies. Only a tracker
+  that has followed you through two stops interrupts, and the movie picks up
+  after.
+- **SquachWatch Theater.** Boards with a microSD slot play real films and
+  games from the card: unzip a movie pack onto it (the flasher's MOVIE PACK
+  button, or the zips on the
+  [v1.55.2 release page](https://github.com/skizzophrenic/SquachWatch-CYD/releases/tag/v1.55.2))
+  and the remote grows **MOVIES** and **GAMES**. Five films with the back row
+  talking through every one (A Trip to the Moon, A Is for Atom,
+  Design for Dreaming, Destination Earth, and Tears of Steel,
+  (CC) Blender Foundation, mango.blender.org), five
+  pick-what-happens games (HACK THE PLANET, SQUACHY ON THE MOON, MARS NEEDS
+  A SASQUATCH, BLURRY, and THE THING IN THE PINES, a campfire horror with
+  nine endings and things to find), and bumpers between the shows. NOW
+  SHOWING lists what the card holds; a game puts its choices in big buttons
+  under the picture, and **TV** on the strip opens the remote if you want
+  out. The regular pack is
+  for the classic ESP32 boards, the HD pack for the S3 boards and the Tab5;
+  the flasher offers the one your board plays. Films keep playing with the
+  detector running, and a catch still gets its ticker line.
+- **It remembers.** Episodes count up, devices seen on three days join THE
+  CAST OF HTP, mornings, Fridays and holidays look different, Sundays get THIS
+  WEEK ON HTP, and from 3 to 6 AM the channel turns into **[sw] squachwatch**
+  (below).
+- **[sw] squachwatch.** White lowercase words on black, a call-in hour on a
+  late-night set where the guest only answers in signal bars until Kittens
+  takes line 2, a cooking hour with M3@TY that burns the kitchen down to
+  TECHNICAL DIFFICULTIES, infomercials for nothing (one is an ad for this
+  ad, punching into itself), a loop the back row notices, and a late movie
+  once an hour. With no clock set it takes over for twenty minutes about
+  every two hours anyway ("it is 3 am somewhere"). NEXT sends it back to the
+  news; the faint **[sw]** in the remote's bottom-left corner turns it on or
+  off any time.
+- **WE INTERRUPT THIS PROGRAM.** About once an hour the signal gets hijacked
+  between segments: static, the WE INTERRUPT card, and one of the cast up
+  close on spinning wireframe, stuttering through a line (the Void, M3@TY,
+  T0@$TY, Kittens, or on boards with the boot intro, the painted Squachy).
+  Never during movie night, BREAKING NEWS or [sw]. A tap sends it away.
+- **Real headlines.** With **NEWS FEED** on (Settings → SYSTEM, off from new)
+  the ticker runs real security headlines and the anchor reads one on THE
+  WIRE. See [Knowing there is an update](#knowing-there-is-an-update) for
+  what it fetches and when.
+
+**Working it:**
+
+| Do this | What happens |
+|---|---|
+| Tap an empty spot | The remote: **NEXT** skips, **SWT3K** goes to the show's own movie night, **MOVIES** and **GAMES** list the card (NOW SHOWING), **SHOWS** sets each segment on, favourite or off, plus sound (speaker boards), a sleep timer and **SPEED** (1/2X to 2X). It closes itself after 15 seconds |
+| **MODE** and the **☰** key on the remote | MODE steps to TERMINAL MODE (then the desk, then Squachy); ☰ opens Settings, and BACK returns to the show |
+| Tap the faint **[sw]** in the remote's bottom-left corner | [sw] squachwatch now, or back to the news if it's on |
+| Tap during WE INTERRUPT | Back to the show straight away |
+| Tap **IN RANGE** on the strip | Opens the LOG; BACK comes back to the show |
+| Tap **CALL** on the desk | The anchor takes your call with true facts about the room |
+| Tap **TAP FOR MORE INFO** | The catch's real alert card |
+| Hold anywhere for 1.5 s | Leaves the show for the main screen |
+| **MODE** chip | On to TERMINAL MODE (then the desk, then Squachy) |
+| T-Deck trackball | Press for the remote, roll right to skip; with the remote up the ball moves between its keys. Holding it 2 s is still POCKET MODE |
+
+The serial console's `NEWSROOM` command opens it from any home screen. It
+is not in the old two-slot build a classic CYD uses only to make the
+[move to the new layout](#more-room-on-the-classic-boards-v1540); once the
+board is on the new layout, MODE finds it.
 
 ### Human sensing
 
@@ -514,7 +687,7 @@ the screen.
 | **SNOOZE** | The alert card | The same, for a while: tap it and pick 10 MIN, 30 MIN, 1 HOUR or 4 HOURS from the chips that come up |
 | **AUTO SNOOZE** | Settings: OFF, AFTER 5, AFTER 10 | After that many alerts a device has to come 7 dB closer than it ever has before it may interrupt again. Its allowance comes back after half an hour. The alert that uses up the last one says QUIET UNLESS IT NEARS |
 | **ALERT FILTER** | Settings: ALL, MED+, HIGH ONLY | The lowest confidence allowed to take over the screen |
-| **TYPE FILTER** | Settings | Whole detection types on or off. An off type is dropped, not logged |
+| **TYPE FILTER** | Settings | Whole detection types on or off. An off type is dropped, not logged. IBEACON and LISTENER start off; RECORDER starts on |
 | **MY ALERTS** | Settings | Up to eight WiFi names of your own to alert on, each with an optional label for the alert card. Plain text catches names that start with it; `*` stands for anything and `?` for one character, so `veh*` catches `veh912` and `veh9??` catches `veh901`. Patterns need at least two fixed characters. A duress wipe clears the list |
 | **Watch list** | WATCH on the alert card, or hold a LOG row for its card, then WATCH | When that device turns up you get **LOCKED ON**: a radar scope with its signal and whether it is getting closer, which stays until you tap it. A watched device always gets through AUTO SNOOZE and spam floods. While one is set, Settings shows a **WATCHING** row with its name; tap it to stop watching |
 | **RING** | RING on a tracker's alert card, or hold its LOG row → RING IT | On the S3 and C5 boards, for an AirTag, Samsung, Google or Tile tracker: the board connects for a few seconds and asks it to play its sound, then says how it went (RINGING, NO ANSWER, NO SOUND or IT SAID NO). Trackers only beep for strangers while they are away from their owner's phone, so one sitting next to its owner will usually say no. The idea came from JBoHack and Hedge |
@@ -576,7 +749,7 @@ to three characters. It changes the screen only; nothing stored changes.
 
 ## On the watch
 
-The LilyGo T-Watch S3 and S3 Plus (BETA) run the whole firmware on a
+The LilyGo T-Watch S3 and S3 Plus run the whole firmware on a
 240×240 screen, plus a few things only a watch needs. They live under
 **WATCH SETTINGS**, the first row in Settings.
 
@@ -861,6 +1034,7 @@ None of this finds anything. All of it is why you leave him on.
 | **Regulars** | Automatic | A device seen on three different days gets a name, on its LOG row and when he greets it |
 | **TERMINAL MODE** | MODE on the main screen (Settings on the StickS3) | Swaps Squachy and the pets for a desktop of windows: a LOG you can sort by time, kind, device or signal (tap a heading, tap again to flip), the AIR graph, COUNTS by kind and the LATEST catch. Tap a picked line again, or LATEST, and its alert card opens; closing it goes back to the terminal. For when you just want a detector (it used to be BORING MODE) |
 | **DESK MODE** | MODE on the main screen; its settings in Settings → DESK SETTINGS | The clock, [above](#desk-mode) |
+| **NEWSROOM** | MODE from TERMINAL MODE | The log as a newscast, with movie night every third episode and films and games from a microSD card, [above](#newsroom) |
 
 And he can be thrown: press and hold him until he notices, drag, and let go
 while your finger is still moving. Some of the pets can be thrown too. They
@@ -934,6 +1108,7 @@ SquachWatch-CYD/
 │   ├── CROWPANEL7.md             (the 7" CrowPanel: setup and testing)
 │   ├── NM-CYD-C5.md              (the ESP32-C5 board: esptool route, every pin)
 │   ├── TAB5.md                   (the M5Stack Tab5: P4 + C6, the radio link, status)
+│   ├── CROWPANEL-P4.md           (the 10.1" CrowPanel P4: the Tab5 build on a GT911 panel, radio pins)
 │   ├── WAVESHARE-C5-28.md        (the Waveshare C5 2.8": helper chip, touch, pins)
 │   ├── LORA.md                   (LoRa research and the decoders behind it)
 │   ├── IDEAS.md                  (things worth building, with their cost)
@@ -997,6 +1172,14 @@ SquachWatch-CYD/
 - 178 camera and glasses makers' OUIs, four camera company IDs and the
   HeyCyan glasses UUID: based on MaxIntel Scout by Ned Walsch,
   maxintel.org (MIT).
+- The Cardputer Zero app (PR #159): **Bratag-labs**, with **apeacock**.
+- Signatures added in v1.54.0 (police video, plate and traffic cameras,
+  Verkada and Axis Bluetooth, Teal and Shield AI drones, Snap, GoPro,
+  Insta360, PLAUD, wardrivers): identifiers from the open detectors listed
+  in [docs/DETECTIONS.md](docs/DETECTIONS.md), including
+  [OUI-SPY](https://github.com/colonelpanichacks) by **colonelpanichacks**,
+  checked against the IEEE and Bluetooth SIG registries. Wardriver
+  detection was asked for by **bakerandrewc** (#202).
 - Seeed Studio Wio Tracker L2 Pro port (PR #170): **valleytechsolutions**.
 - ALLEY CAT, the cat, her alley, her box and her words: pixel art by
   **Alley Cat**, used with her permission.

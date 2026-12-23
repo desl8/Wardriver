@@ -12661,6 +12661,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                     // iBeacons ask first, on the way ON only: see
                     // ui_beaconwarn.h for why this one type does.
                     if (hit == DetectionType::IBEACON && !Settings::typeEnabled(hit)) enterBeaconWarn();
+                    else if (hit == DETFILTER_RECORDERS) Settings::toggleRecorders();
                     else if (hit != DetectionType::COUNT) Settings::toggleType(hit);
                 }
                 gestureActive = false;
