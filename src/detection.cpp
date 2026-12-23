@@ -181,7 +181,14 @@ bool DetectionEngine::bleUp() { return s_bleLive; }
 // REST is the watch's radio duty cycle: WiFi stopped, BLE scanning stopped
 // or left running (s_restBle). Detections that do arrive are handled as
 // usual, which is what sets it apart from UPDATE.
-enum class RawScanMode : uint8_t { NONE, BLE, WIFI, UPDATE, REST };
+enum class RawScanMode : uint8_t { NONE, BLE, WIFI, UPDATE, REST, SNIFF };
+
+// Raw WiFi packet capture ring, written from the sniffer callback and read by
+// the sniff screen on the loop task. Newest goes in at s_sniffHead.
+static DetectionEngine::RawSniffPacket s_sniffRing[DetectionEngine::RAW_SNIFF_CAP];
+static volatile uint8_t  s_sniffHead  = 0;
+static volatile uint8_t  s_sniffN     = 0;
+static volatile uint32_t s_sniffTotal = 0;
 static bool g_restBle = false;   // REST: is the BLE scan resting too?
 static RawScanMode g_rawMode        = RawScanMode::NONE;
 static uint32_t    g_rawBleStartMs  = 0;
@@ -874,6 +881,22 @@ volatile bool g_sniffMuted = false;
 
 static void onWifiFrame(const uint8_t* frame, uint16_t sigLen, uint16_t avail, int8_t rssi, uint8_t channel) {
     s_wifiRaw++;
+    if (g_rawMode == RawScanMode::SNIFF) {
+        uint16_t n = avail < sigLen ? avail : sigLen;
+        if (n > DetectionEngine::RAW_SNIFF_MAX) n = DetectionEngine::RAW_SNIFF_MAX;
+        if (n > 0) {
+            const uint8_t slot = s_sniffHead;
+            DetectionEngine::RawSniffPacket& p = s_sniffRing[slot];
+            memcpy(p.data, frame, n);
+            p.len = n;
+            p.rssi = rssi;
+            p.channel = channel;
+            p.ms = millis();
+            s_sniffHead = (uint8_t)((slot + 1) % DetectionEngine::RAW_SNIFF_CAP);
+            if (s_sniffN < DetectionEngine::RAW_SNIFF_CAP) s_sniffN++;
+            s_sniffTotal++;
+        }
+    }
     if (!g_engine) return;
     {
         const uint8_t ch = channel;
@@ -1790,6 +1813,12 @@ void DetectionEngine::loop() {
     // Resting radios still take the BLE side of the loop when BLE is up;
     // only the WiFi steps below are skipped, since WiFi is stopped.
     if (g_rawMode != RawScanMode::NONE && g_rawMode != RawScanMode::REST) {
+        if (g_rawMode == RawScanMode::SNIFF) {
+#if SQW_WIFI_HOSTED
+            drainHostedFrames();
+#endif
+            hopChannel();
+        }
         // A raw scan owns the radio right now -- channel hopping here
         // would fight WiFi.scanNetworks()'s own hopping during a WIFI
         // sweep, and the WiFi promiscuous queue is empty anyway (it's
@@ -2463,8 +2492,48 @@ const uint8_t* DetectionEngine::rawWifiBssid(uint8_t idx) const {
 
 void DetectionEngine::stopRawScan() {
     if (g_rawMode == RawScanMode::WIFI) rawScanDelete();
+    if (g_rawMode == RawScanMode::SNIFF) {
+#if !SQW_WIFI_HOSTED
+        // Back to the detector's own filter: management and data only.
+        wifi_promiscuous_filter_t filter;
+        filter.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA;
+        esp_wifi_set_promiscuous_filter(&filter);
+#endif
+    }
     g_rawMode = RawScanMode::NONE;
     sniffOn();
+}
+
+void DetectionEngine::startRawSniff() {
+    if (g_rawMode == RawScanMode::REST) wakeRadios();
+    if (g_rawMode == RawScanMode::WIFI) rawScanDelete();
+    g_rawMode = RawScanMode::SNIFF;
+    s_sniffHead = 0;
+    s_sniffN = 0;
+    s_sniffTotal = 0;
+    sniffOn();
+#if !SQW_WIFI_HOSTED
+    wifi_promiscuous_filter_t filter;
+    filter.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA | WIFI_PROMIS_FILTER_MASK_CTRL;
+    esp_wifi_set_promiscuous_filter(&filter);
+#endif
+    _lastHopMs = millis() - _dwellMs;   // hop on the first loop pass
+}
+
+uint8_t DetectionEngine::rawSniffCount() const { return s_sniffN; }
+
+const DetectionEngine::RawSniffPacket* DetectionEngine::rawSniffPacket(uint8_t i) const {
+    if (i >= s_sniffN) return nullptr;
+    const uint8_t slot = (uint8_t)((s_sniffHead + RAW_SNIFF_CAP - 1 - i) % RAW_SNIFF_CAP);
+    return &s_sniffRing[slot];
+}
+
+uint32_t DetectionEngine::rawSniffTotal() const { return s_sniffTotal; }
+
+void DetectionEngine::rawSniffClear() {
+    s_sniffHead = 0;
+    s_sniffN = 0;
+    s_sniffTotal = 0;
 }
 
 #if SQW_BLE

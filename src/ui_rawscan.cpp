@@ -20,18 +20,18 @@ static const int RS_SQ_H         = 0;
 static const int RS_SQ_H         = 70;
 #endif
 
-// Two buttons in place of the normal three-slot bar: BACK (left) and
-// the opposite scan mode (right) -- reuses computeButtonBar()'s y/h so
-// the row lines up with every other screen's bar, just two wide
-// buttons instead of three narrower ones.
+// Three buttons in the button bar's row: BACK (left), the opposite scan mode
+// (middle), and SNIFF (right) for the raw WiFi packet capture screen.
 static void bottomButtonRects(int screenW, int screenH,
                                int& backX, int& backY, int& backW, int& backH,
-                               int& altX, int& altY, int& altW, int& altH) {
+                               int& altX, int& altY, int& altW, int& altH,
+                               int& snX, int& snY, int& snW, int& snH) {
     Theme::ButtonBarGeom g = Theme::computeButtonBar(screenW, screenH);
-    const int margin = 8, gap = 8;
-    int bw = (screenW - 2 * margin - gap) / 2;
+    const int margin = 6, gap = 6;
+    int bw = (screenW - 2 * margin - 2 * gap) / 3;
     backX = margin;              backY = g.y; backW = bw; backH = g.h;
     altX  = backX + bw + gap;    altY  = g.y; altW  = bw; altH  = g.h;
+    snX   = altX + bw + gap;     snY   = g.y; snW   = bw; snH   = g.h;
 }
 
 // Tracked across ticks so uiRawScanTick can fire Squachy's reactions
@@ -60,18 +60,20 @@ void uiRawScanScroll(int delta) {
 }
 
 RawScanTap uiRawScanHitTest(int x, int y, int screenW, int screenH) {
-    int bx, by, bw, bh, ax, ay, aw, ah;
-    bottomButtonRects(screenW, screenH, bx, by, bw, bh, ax, ay, aw, ah);
+    int bx, by, bw, bh, ax, ay, aw, ah, sx, sy, sw, sh;
+    bottomButtonRects(screenW, screenH, bx, by, bw, bh, ax, ay, aw, ah, sx, sy, sw, sh);
     if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) return RawScanTap::BACK;
     if (x >= ax && x <= ax + aw && y >= ay && y <= ay + ah) return RawScanTap::SWITCH;
+    if (x >= sx && x <= sx + sw && y >= sy && y <= sy + sh) return RawScanTap::SNIFF;
     return RawScanTap::NONE;
 }
 
 static void drawBottomBar(TFT_eSPI& t, int w, int h, bool isBle) {
-    int bx, by, bw, bh, ax, ay, aw, ah;
-    bottomButtonRects(w, h, bx, by, bw, bh, ax, ay, aw, ah);
+    int bx, by, bw, bh, ax, ay, aw, ah, sx, sy, sw, sh;
+    bottomButtonRects(w, h, bx, by, bw, bh, ax, ay, aw, ah, sx, sy, sw, sh);
     Theme::drawButton(t, bx, by, bw, bh, "[ BACK ]", false);
     Theme::drawButton(t, ax, ay, aw, ah, isBle ? "[ WIFI ]" : "[ BLE ]", false);
+    Theme::drawButton(t, sx, sy, sw, sh, "[ SNIFF ]", false);
 }
 
 // Shared by uiRawScanTick() (drawing) and uiRawScanRowAt() (hit

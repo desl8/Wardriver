@@ -362,6 +362,25 @@ public:
     bool     rawWifiOpen(uint8_t idx) const;            // true = no encryption
     const uint8_t* rawWifiBssid(uint8_t idx) const;     // nullptr if idx is out of range -- for watchWifi()
 
+    // ---- raw WiFi packet capture (Wireshark-style viewer) ----
+    // A ring of the newest raw 802.11 frames. The radio stays in promiscuous
+    // mode and hops channels while this capture is on; startRawSniff() enters
+    // it and stopRawScan() leaves it, the same as the other raw modes.
+    static const uint8_t  RAW_SNIFF_CAP = 16;
+    static const uint16_t RAW_SNIFF_MAX = 192;
+    struct RawSniffPacket {
+        uint16_t len;
+        int8_t   rssi;
+        uint8_t  channel;
+        uint32_t ms;
+        uint8_t  data[RAW_SNIFF_MAX];
+    };
+    void     startRawSniff();
+    uint8_t  rawSniffCount() const;
+    const RawSniffPacket* rawSniffPacket(uint8_t i) const;   // 0 = newest
+    uint32_t rawSniffTotal() const;
+    void     rawSniffClear();
+
     void     stopRawScan();
 
     // Bluetooth update mode (see ota_ble.h) gets the radio to itself: BLE

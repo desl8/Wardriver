@@ -31,8 +31,25 @@ void uiLogLeave();                   // from loop() whenever the LOG is not up: 
 void uiLogTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng,
                int scrollOffset, bool confirmPending, const char* confirmLabel,
                bool infoPending, const char* infoTypeName, const char* infoText,
-               bool confirmWatched, bool confirmHunted, bool confirmIgnored);
+               bool confirmWatched, bool confirmHunted, bool confirmIgnored,
+               bool filterOpen = false);
 void uiLogScroll(int delta);          // positive = scroll down (older)
+
+// ---- LOG filters ----------------------------------------------------------
+// The filter strip under the title opens a filter panel. Selecting an option
+// filters the list to that preset or a single detection type.
+void uiLogFilterSelectIndex(int option);
+void uiLogFilterName(char* out, size_t outLen);
+int  uiLogFilterHit(TFT_eSPI& t, int x, int y, int screenW, int screenH);
+bool uiLogFilterPanelHit(TFT_eSPI& t, int x, int y, int screenW, int screenH);
+void uiLogFilterScroll(int delta);
+bool uiLogFilterBarHit(TFT_eSPI& t, int x, int y, int screenW, int screenH);
+
+// ---- wide, draggable scrollbar on the LOG list ----------------------------
+bool uiLogScrollbarHit(TFT_eSPI& t, int x, int y, int screenW, int screenH,
+                       const DetectionEngine& eng);
+void uiLogScrollbarDrag(TFT_eSPI& t, int y, int screenW, int screenH,
+                        const DetectionEngine& eng);
 
 // One row of the list, newest first, and how many rows there are. The first
 // LOG_CAP of them are the engine's ring; past that they come from the black
@@ -62,3 +79,22 @@ LogConfirmTap uiLogHitConfirm(int x, int y, int screenW, int screenH);
 // when the panel opens), and held down while a ring is under way.
 void uiLogSetConfirmRing(bool show);
 void uiLogSetRinging(bool on);
+
+// ---- DEVICE LIBRARY tab, sort, nicknames ----------------------------------
+// The LOG screen has two tabs: the live list (LOG) and a sorted, filterable
+// list of known devices (DEVICE LIBRARY).
+bool uiLogIsLibrary();
+int  uiLogTabHit(int x, int y, int screenW, int screenH);   // 0 LOG, 1 LIBRARY, -1
+void uiLogSetTab(int tab);
+bool uiLogSortBarHit(int x, int y, int screenW, int screenH);
+void uiLogSortCycle();
+
+// The full row behind a library row, for the detail card and rename action.
+const Detection* uiLogRowDetail(const DetectionEngine& eng, int idx);
+
+// Nickname editor overlay (tap a library row's HOLD / long press).
+void uiLogRenameStart(const uint8_t* mac);
+bool uiLogRenameOpen();
+void uiLogRenameTick(TFT_eSPI& t, uint32_t now);
+bool uiLogRenameTap(int x, int y, uint32_t now);
+void uiLogRenameKey(char c);

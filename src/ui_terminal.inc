@@ -20,6 +20,7 @@
 // so each line shows how many times it came back (x5) instead.
 
 #include "dex.h"
+#include "splat_logo.h"
 
 namespace {
 
@@ -391,7 +392,31 @@ void tmLog(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, TmRect r, cons
         if (cy + RH - 2 <= r.y + r.h - foot) {
             // No blinking cursor box here any more (taken out 2026-11-29 at the
             // owner's ask): it flashed on every frame of an otherwise still list.
-            if (!n) tmText(t, "all quiet, still listening", r.x + 4, cy, T.FGD, false, f);
+            if (!n) {
+                tmText(t, "all quiet, still listening", r.x + 4, cy, T.FGD, false, f);
+                // Nothing matched (an empty log, or a COUNTS filter with no
+                // rows): the splat kitten fills the space under the message as
+                // a placeholder. It shrinks to fit and never draws past the list.
+                const int availH = (r.y + r.h - foot - 2) - (cy + RH + 2);
+                const int availW = usable - 8;
+                if (availH >= 16 && availW >= 24) {
+                    int tw = SPLAT_LOGO_W, th = SPLAT_LOGO_H;
+                    if (tw > availW) { tw = availW; th = SPLAT_LOGO_H * tw / SPLAT_LOGO_W; }
+                    if (th > availH) { th = availH; tw = SPLAT_LOGO_W * th / SPLAT_LOGO_H; }
+                    if (tw < 1) tw = 1;
+                    if (th < 1) th = 1;
+                    const int ix = r.x + (usable - tw) / 2;
+                    const int iy = cy + RH + 2 + (availH - th) / 2;
+                    for (int yy = 0; yy < th; yy++) {
+                        const uint16_t* row = &SPLAT_LOGO[(yy * SPLAT_LOGO_H / th) * SPLAT_LOGO_W];
+                        for (int xx = 0; xx < tw; xx++) {
+                            const int px = ix + xx, py = iy + yy;
+                            if (px < r.x || px >= r.x + usable || py < r.y + top || py >= r.y + r.h - foot) continue;
+                            t.drawPixel(px, py, row[xx * SPLAT_LOGO_W / tw]);
+                        }
+                    }
+                }
+            }
         }
     }
 

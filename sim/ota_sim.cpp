@@ -32,12 +32,12 @@ const char* failWords(Fail f) {
         case Fail::WIFI_PASSWORD: return "Couldn't join that WiFi network. Check the password and try again.";
         case Fail::CANCELLED:     return "Cancelled. Nothing was changed.";
         // The reasons a fetch from the site can fail, as the board words them.
-        case Fail::NO_SITE:       return "Joined WiFi, but couldn't connect to squachwatch.com. Is this network online?";
+        case Fail::NO_SITE:       return "Joined WiFi, but couldn't connect to the update site. Is this network online?";
         case Fail::SIGN_IN:       return "This WiFi wants you to sign in first. Do that on your phone, then try again.";
-        case Fail::NET_BLOCKED:   return "This network blocks squachwatch.com. Try a phone hotspot or the USB flasher.";
-        case Fail::SITE_SLOW:     return "squachwatch.com didn't answer in time. Try again in a minute.";
-        case Fail::SITE_DOWN:     return "squachwatch.com is having trouble. Try again later.";
-        case Fail::HTTPS_ONLY:    return "squachwatch.com wants a secure link this board can't make. Use the USB flasher.";
+        case Fail::NET_BLOCKED:   return "This network blocks the update site. Try a phone hotspot or the USB flasher.";
+        case Fail::SITE_SLOW:     return "The update site didn't answer in time. Try again in a minute.";
+        case Fail::SITE_DOWN:     return "The update site is having trouble. Try again later.";
+        case Fail::HTTPS_ONLY:    return "The update site wants a secure link this board can't make. Use the USB flasher.";
         default:                  return "Something went wrong. Nothing was changed.";
     }
 }

@@ -437,7 +437,9 @@ static void drawCrashCard(TFT_eSPI& t) {
 #include "ui_alert.h"
 #include "tag_ring.h"
 #include "ui_log.h"
+#include "devmeta.h"
 #include "ui_rawscan.h"
+#include "ui_rawsniff.h"
 #include "ui_watchalert.h"
 #include "ui_settings.h"
 #include "ui_diagnostics.h"
@@ -1202,6 +1204,7 @@ static bool sampleTouchRaw(int16_t& a, int16_t& b) {
 // Read by the small boards' cursor stops below; defined here, ahead of them. See their use in
 // the LOG and ALERT screens for what they mean.
 static bool s_confirmPending = false;   // the WATCH/HUNT panel is up
+static bool s_logFilterOpen  = false;   // the LOG filter panel is up
 static bool s_infoPending    = false;   // MORE INFO is up
 static bool s_scanPickerOpen = false;  // CLEAR's SCAN picker [BLE][WIFI][BACK] is up
 static bool s_rawScanIsBle = true;     // RAWSCAN is showing BLE (else WiFi)
@@ -2023,6 +2026,7 @@ static bool stickSweep(F hit, StickPt& at) {
 static bool clearWatchAt(int x, int y)    { return uiClearWatchPillHit(x, y); }
 static bool rawBackAt(int x, int y)   { return uiRawScanHitTest(x, y, tft.width(), tft.height()) == RawScanTap::BACK; }
 static bool rawSwitchAt(int x, int y) { return uiRawScanHitTest(x, y, tft.width(), tft.height()) == RawScanTap::SWITCH; }
+static bool rawSniffAt(int x, int y)  { return uiRawScanHitTest(x, y, tft.width(), tft.height()) == RawScanTap::SNIFF; }
 
 // How many of a list screen's stops are its rows (they come first). The
 // stops after them are BACK, or LOG's button bar.
@@ -2295,6 +2299,7 @@ static uint8_t stickStopsBuild(StickPt* out, uint8_t cap) {
                 StickPt c;
                 if (stickSweep(rawBackAt, c))   add(c.x, c.y);    // BACK
                 if (stickSweep(rawSwitchAt, c)) add(c.x, c.y);    // WIFI / BLE
+                if (state == AppState::RAWSCAN && s_rawScanIsBle && stickSweep(rawSniffAt, c)) add(c.x, c.y);
             }
         } else if (logRows) {
             const Theme::ButtonBarGeom bar = Theme::computeButtonBar(w, h);
@@ -2559,7 +2564,8 @@ static TouchPoint stickPoll() {
     // anywhere else is a hotkey, done by loop() where the screens are.
     if (keys.ch) {
         lastTouch = now;
-        if (state == AppState::WIFI_PASS) uiWifiPassKey(keys.ch, now);
+        if (uiLogRenameOpen())            uiLogRenameKey(keys.ch);
+        else if (state == AppState::WIFI_PASS) uiWifiPassKey(keys.ch, now);
         else                              uiPhoneKey(keys.ch);
     }
     // A letter on a button of this screen presses it (E and B are always
@@ -3248,7 +3254,8 @@ void simKeyPress(char c) { tdeckKey(c, millis()); }
 #endif
 // One key from the keyboard, to whichever text screen is up.
 static void tdeckKey(char c, uint32_t now) {
-    if (state == AppState::WIFI_PASS) uiWifiPassKey(c, now);
+    if (uiLogRenameOpen()) uiLogRenameKey(c);
+    else if (state == AppState::WIFI_PASS) uiWifiPassKey(c, now);
 #if SQUACH_MESH
     else if (state == AppState::PHONE) uiPhoneKey(c);
 #endif
@@ -4230,7 +4237,7 @@ static bool s_cardFromRawScan = false;
 // an auto-lock -- has to stop it, or detection stays off until a restart.
 // A card opened from SCAN's list counts: the scan is still on behind it.
 static bool onRawScanScreen() {
-    return state == AppState::RAWSCAN || state == AppState::WIFI_ADD
+    return state == AppState::RAWSCAN || state == AppState::RAW_SNIFF || state == AppState::WIFI_ADD
         || (state == AppState::ALERT && s_cardFromRawScan)
 #if SQUACH_MESH
         || state == AppState::SQUAD_UPDATE
@@ -4562,6 +4569,7 @@ static void enterLog() {
     state = AppState::LOG;
     transitionStart = millis();
     s_confirmPending = false;
+    s_logFilterOpen  = false;
     s_infoPending    = false;
     uiLogInit(*canvas);
 }
@@ -4583,6 +4591,16 @@ static void enterRawScan(bool isBle) {
     if (isBle) engine.startRawBleScan();
     else       engine.startRawWifiScan();
     uiRawScanInit(*canvas, isBle);
+}
+
+static bool s_rawSniffFilterOpen = false;
+static void enterRawSniff() {
+    state = AppState::RAW_SNIFF;
+    transitionStart = millis();
+    s_confirmPending = false;
+    s_rawSniffFilterOpen = false;
+    engine.startRawSniff();
+    uiRawSniffInit(*canvas);
 }
 
 static void enterSettings() {
@@ -7585,6 +7603,7 @@ void setup() {
     Bingo::begin(engine);
     Dex::begin();
     Regulars::begin();
+    DeviceMeta::begin();
     // The trail: where the board has been, with the saved networks naming HOME.
     Places::begin();
     Places::setHomeCheck([](const char* ssid) { return OtaWifi::savedIndexOf(ssid) >= 0; });
@@ -7988,6 +8007,7 @@ static const char* timedScreenName(AppState s) {
         case AppState::LOG:         return "LOG";
         case AppState::DESK:        return "DESK";
         case AppState::RAWSCAN:     return "SCAN";
+        case AppState::RAW_SNIFF:   return "SNIFF";
         case AppState::HUNT:        return "HUNT";
         case AppState::ALERT:       return "ALERT";
         case AppState::WATCH_ALERT: return "WATCH";
@@ -9731,7 +9751,7 @@ void loop() {
     // wake tap gets -- so nothing underneath sees the finger.
     if (touchJustDown && Security::enabled() && !Security::locked() &&
         (state == AppState::CLEAR || state == AppState::LOG || state == AppState::SETTINGS ||
-         state == AppState::RAWSCAN || state == AppState::DETECTION_FILTER ||
+         state == AppState::RAWSCAN || state == AppState::RAW_SNIFF || state == AppState::DETECTION_FILTER ||
          state == AppState::ALERT_FILTER ||
          state == AppState::IGNORE_LIST || state == AppState::POWER_SAVER || state == AppState::SECURITY ||
          state == AppState::STATUS_LIGHT ||
@@ -10121,7 +10141,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
         const bool rotScreen =
             state == AppState::CLEAR || state == AppState::LOG ||
             state == AppState::SETTINGS || 
-            state == AppState::RAWSCAN || state == AppState::DETECTION_FILTER ||
+            state == AppState::RAWSCAN || state == AppState::RAW_SNIFF || state == AppState::DETECTION_FILTER ||
             state == AppState::ALERT_FILTER ||
             state == AppState::IGNORE_LIST || state == AppState::DESK;
         if (!rotActive && touchJustDown && rotScreen &&
@@ -10168,7 +10188,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
     if (tp.valid &&
         (state == AppState::CLEAR || state == AppState::LOG ||
                       state == AppState::SETTINGS || 
-                      state == AppState::RAWSCAN || state == AppState::DETECTION_FILTER ||
+                      state == AppState::RAWSCAN || state == AppState::RAW_SNIFF || state == AppState::DETECTION_FILTER ||
                       state == AppState::ALERT_FILTER ||
                       state == AppState::IGNORE_LIST || state == AppState::POWER_SAVER ||
                       state == AppState::SECURITY || state == AppState::STATUS_LIGHT ||
@@ -11126,9 +11146,54 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                           s_infoPending, infoTypeName, infoText,
                           engine.isWatched(s_confirmMac, s_confirmIsBle),
                           engine.isHunted(s_confirmMac, s_confirmIsBle),
-                          IgnoreList::contains(s_confirmMac));
+                          IgnoreList::contains(s_confirmMac), s_logFilterOpen);
+                if (uiLogRenameOpen()) uiLogRenameTick(t, now);
                 Theme::drawToast(t, now);
             });
+
+            // Nickname / star / colour editor: modal over the whole LOG.
+            if (uiLogRenameOpen()) {
+                if (touchJustDown) uiLogRenameTap(tp.x, tp.y, now);
+                break;
+            }
+
+            // Filter panel: modal over the list. Tap an option to apply it,
+            // drag to scroll the options, tap outside to close.
+            if (s_logFilterOpen) {
+                static bool fActive = false, fMoved = false;
+                static int fLastY = 0, fX = 0, fY = 0;
+                static uint32_t fDownMs = 0;
+                if (touchJustDown) {
+                    fActive = true; fMoved = false;
+                    fLastY = tp.y; fX = tp.x; fY = tp.y;
+                    fDownMs = now;
+                }
+                if (tp.valid && fActive) {
+                    fX = tp.x; fY = tp.y;
+                    const int dy = tp.y - fLastY;
+                    if (abs(dy) > 8) {
+                        fMoved = true;
+                        uiLogFilterScroll(dy > 0 ? -1 : 1);
+                        fLastY = tp.y;
+                    }
+                }
+                if (touchJustUp && fActive) {
+                    if (!fMoved && now - fDownMs <= TAP_MAX_MS) {
+                        const int w = tft.width(), h = tft.height();
+                        const int opt = uiLogFilterHit(*canvas, fX, fY, w, h);
+                        if (opt >= 0) {
+                            uiLogFilterSelectIndex(opt);
+                            s_logFilterOpen = false;
+                            lastTouch = now;
+                        } else if (!uiLogFilterPanelHit(*canvas, fX, fY, w, h)) {
+                            s_logFilterOpen = false;
+                            lastTouch = now;
+                        }
+                    }
+                    fActive = false;
+                }
+                break;
+            }
 
             // Same "ignore the touch that opened this until it releases"
             // gate s_confirmArmed uses on the confirm panel, applied to
@@ -11247,6 +11312,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
             // CLR-hold costume unlock.
             static bool gestureActive = false;
             static bool gestureMoved  = false;
+            static bool sbDrag        = false;
             static int  gestureStartX = 0, gestureStartY = 0;
             static int  lastY = -1;
             static uint32_t gestureDownMs = 0;
@@ -11257,28 +11323,56 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                 gestureStartY = tp.y;
                 lastY = tp.y;
                 gestureDownMs = now;
+                sbDrag = uiLogScrollbarHit(*canvas, tp.x, tp.y, tft.width(), tft.height(), engine);
+                if (sbDrag) {
+                    gestureMoved = true;
+                    uiLogScrollbarDrag(*canvas, tp.y, tft.width(), tft.height(), engine);
+                }
             }
             if (tp.valid && gestureActive) {
-                int dy = tp.y - lastY;
-                if (abs(dy) > 10) {
-                    gestureMoved = true;
-                    uiLogScroll(dy > 0 ? -1 : 1);
-                    lastY = tp.y;
+                if (sbDrag) {
+                    uiLogScrollbarDrag(*canvas, tp.y, tft.width(), tft.height(), engine);
+                } else {
+                    int dy = tp.y - lastY;
+                    if (abs(dy) > 10) {
+                        gestureMoved = true;
+                        uiLogScroll(dy > 0 ? -1 : 1);
+                        lastY = tp.y;
+                    }
                 }
             }
             if (touchJustUp && gestureActive) {
-                if (!gestureMoved && now - gestureDownMs <= TAP_MAX_MS) {
+                if (!gestureMoved && !sbDrag && now - gestureDownMs <= TAP_MAX_MS) {
                     lastTouch = now;
-                    ButtonId b = Theme::hitTestButtonBar(gestureStartX, gestureStartY, tft.width(), tft.height());
-                    if (b == ButtonId::SCAN) { enterClear(); }
-                    if (b == ButtonId::CLR)  {
-                        engine.clearLog();
-                        BlackBox::markCleared();   // or a restart brings it all back
-                        enterClear();
+                    const int tab = uiLogTabHit(gestureStartX, gestureStartY, tft.width(), tft.height());
+                    if (tab >= 0) {
+                        uiLogSetTab(tab);
+                    } else if (uiLogFilterBarHit(*canvas, gestureStartX, gestureStartY, tft.width(), tft.height())) {
+                        s_logFilterOpen = true;
+                        uiLogFilterScroll(0);
+                    } else if (uiLogSortBarHit(gestureStartX, gestureStartY, tft.width(), tft.height())) {
+                        uiLogSortCycle();
+                    } else {
+                        ButtonId b = Theme::hitTestButtonBar(gestureStartX, gestureStartY, tft.width(), tft.height());
+                        if (b == ButtonId::SCAN) { enterClear(); }
+                        if (b == ButtonId::CLR)  {
+                            engine.clearLog();
+                            BlackBox::markCleared();   // or a restart brings it all back
+                            enterClear();
+                        }
+                        if (b == ButtonId::LOG)  { enterClear(); }   // toggle off
+                        // A tap on a device row opens its detail card, the same
+                        // one a long press opens. Taps on the button bar or the
+                        // filter strip never land inside the list.
+                        if (b == ButtonId::NONE) {
+                            const int row = uiLogRowAt(*canvas, gestureStartX, gestureStartY, tft.width(), tft.height());
+                            const Detection* d = (row >= 0) ? uiLogRowDetail(engine, row) : nullptr;
+                            if (d) openCardFromLog(*d);
+                        }
                     }
-                    if (b == ButtonId::LOG)  { enterClear(); }   // toggle off
                 }
                 gestureActive = false;
+                sbDrag = false;
             }
 
             // Long-press a log entry to bring up the same WATCH/HUNT/
@@ -11308,10 +11402,11 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                     // Through the LOG screen's own accessor: past the rows
                     // held in RAM it is reading the black box, and a long
                     // press on one of those has to reach the same device.
-                    const Detection* d = (row >= 0) ? uiLogRow(engine, row) : nullptr;
+                    const Detection* d = (row >= 0) ? uiLogRowDetail(engine, row) : nullptr;
                     if (d) {
                         rowHoldFired = true;
-                        openCardFromLog(*d);
+                        if (uiLogIsLibrary()) uiLogRenameStart(d->mac);
+                        else                  openCardFromLog(*d);
                     }
                 }
             }
@@ -11351,6 +11446,9 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                     } else if (tap == RawScanTap::SWITCH) {
                         lastTouch = now;
                         enterRawScan(!s_rawScanIsBle);
+                    } else if (tap == RawScanTap::SNIFF) {
+                        lastTouch = now;
+                        enterRawSniff();
                     }
                 }
                 gestureActive = false;
@@ -11437,6 +11535,96 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
             } else if (!tp.valid) {
                 lastY = -1;
             }
+            break;
+        }
+        case AppState::RAW_SNIFF: {
+            drawTwoBand([&](TFT_eSPI& t, bool) {
+                uiRawSniffTick(t, now, engine, s_rawSniffFilterOpen);
+                Theme::drawToast(t, now);
+            });
+            // Filter panel: modal over the list. Tap an option to apply it,
+            // drag to scroll the options, tap outside to close.
+            if (s_rawSniffFilterOpen) {
+                static bool fActive = false, fMoved = false;
+                static int fLastY = 0, fX = 0, fY = 0;
+                static uint32_t fDownMs = 0;
+                if (touchJustDown) {
+                    fActive = true; fMoved = false;
+                    fLastY = tp.y; fX = tp.x; fY = tp.y;
+                    fDownMs = now;
+                }
+                if (tp.valid && fActive) {
+                    fX = tp.x; fY = tp.y;
+                    const int dy = tp.y - fLastY;
+                    if (abs(dy) > 8) {
+                        fMoved = true;
+                        uiRawSniffFilterScroll(dy > 0 ? -1 : 1);
+                        fLastY = tp.y;
+                    }
+                }
+                if (touchJustUp && fActive) {
+                    if (!fMoved && now - fDownMs <= TAP_MAX_MS) {
+                        const int w = tft.width(), h = tft.height();
+                        const int opt = uiRawSniffFilterHit(*canvas, fX, fY, w, h);
+                        if (opt >= 0) {
+                            uiRawSniffFilterSelectIndex(opt);
+                            s_rawSniffFilterOpen = false;
+                            lastTouch = now;
+                        } else if (!uiRawSniffFilterPanelHit(*canvas, fX, fY, w, h)) {
+                            s_rawSniffFilterOpen = false;
+                            lastTouch = now;
+                        }
+                    }
+                    fActive = false;
+                }
+                break;
+            }
+            static bool gActive = false, gMoved = false, gSb = false;
+            static int gStartX = 0, gStartY = 0, gX = 0, gY = 0, gLastY = -1;
+            static uint32_t gDownMs = 0;
+            if (touchJustDown) {
+                gSb = !uiRawSniffDetail() &&
+                      uiRawSniffScrollbarHit(*canvas, tp.x, tp.y, tft.width(), tft.height(), engine);
+                gActive = !gSb; gMoved = false;
+                gStartX = gX = tp.x; gStartY = gY = tp.y;
+                gLastY = tp.y; gDownMs = now;
+                if (gSb) uiRawSniffScrollbarDrag(*canvas, tp.y, tft.width(), tft.height(), engine);
+            }
+            if (tp.valid && gSb) {
+                uiRawSniffScrollbarDrag(*canvas, tp.y, tft.width(), tft.height(), engine);
+            } else if (tp.valid && gActive) {
+                gX = tp.x; gY = tp.y;
+                const int dy = tp.y - gLastY;
+                if (abs(dy) > 10) {
+                    gMoved = true;
+                    uiRawSniffScroll(dy > 0 ? -1 : 1);
+                    gLastY = tp.y;
+                }
+            }
+            if (touchJustUp && gActive) {
+                if (!gMoved && now - gDownMs <= TAP_MAX_MS) {
+                    RawSniffTap tap = uiRawSniffTap(*canvas, engine, gX, gY, tft.width(), tft.height());
+                    if (tap == RawSniffTap::BACK) {
+                        lastTouch = now;
+                        if (uiRawSniffDetail()) uiRawSniffCloseDetail();
+                        else { engine.stopRawScan(); enterRawScan(false); }
+                    } else if (tap == RawSniffTap::CLEAR) {
+                        lastTouch = now;
+                        engine.rawSniffClear();
+                        uiRawSniffCloseDetail();
+                    } else if (tap == RawSniffTap::SORT) {
+                        lastTouch = now;
+                        uiRawSniffCycleSort();
+                    } else if (tap == RawSniffTap::FILTER) {
+                        lastTouch = now;
+                        s_rawSniffFilterOpen = true;
+                        uiRawSniffFilterScroll(0);
+                    }
+                }
+                gActive = false;
+            }
+            if (touchJustUp) gSb = false;
+            (void)gStartX; (void)gStartY;
             break;
         }
         case AppState::SETTINGS: {

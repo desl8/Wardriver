@@ -18,7 +18,7 @@
 #define FIRMWARE_VERSION "unknown"
 #endif
 #ifndef OTA_WIFI_BASE
-#define OTA_WIFI_BASE "http://squachwatch.com/"
+#define OTA_WIFI_BASE "http://desl8.github.io/Wardriver/"
 #endif
 
 using OtaCore::Fail;
@@ -219,7 +219,7 @@ WiFiClient* client() {
 //
 // One GET on a bare WiFiClient, written here (2026-10-06). Arduino's
 // HTTPClient did this before, and every way a fetch could go wrong reached
-// the screen as the same "couldn't reach squachwatch.com": a hotel's sign-in
+// the screen as the same "couldn't reach the update site": a hotel's sign-in
 // page, a router's filter, a name lookup that failed and a slow minute all
 // looked alike, and people who hit one had nothing to go on. This one tells
 // them apart, knocks again when the trouble might pass, and reaches the site
@@ -237,12 +237,13 @@ struct Reply {
     int32_t length = -1;    // Content-Length, -1 when the reply had none
 };
 
-// squachwatch.com is served by GitHub Pages, whose four addresses are
-// published and have not changed since 2018. Used only when the router's name
-// lookup fails -- broken, filtered or very slow -- and only for the real site.
+// desl8.github.io (the Wardriver fork's GitHub Pages site) is served by GitHub
+// Pages, whose four addresses are published and have not changed since 2018.
+// Used only when the router's name lookup fails -- broken, filtered or very
+// slow -- and only for the real site.
 const uint8_t PAGES_IP[4][4] = { {185, 199, 108, 153}, {185, 199, 109, 153},
                                  {185, 199, 110, 153}, {185, 199, 111, 153} };
-const char*   SITE_HOST = "squachwatch.com";
+const char*   SITE_HOST = "desl8.github.io";
 
 // OTA_WIFI_BASE taken apart once: "http://host[:port]/prefix/".
 char     s_host[48]   = "";

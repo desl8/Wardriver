@@ -24,11 +24,11 @@ void uiRawScanTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng,
                     bool advance = true);
 void uiRawScanScroll(int delta);      // positive = scroll down (older)
 
-// This screen shows two buttons in place of the normal three-button
-// bar: BACK, and the opposite scan mode (WIFI while looking at BLE
-// results, BLE while looking at WiFi results) so you can jump straight
-// into the other sweep without detouring back through CLEAR's picker.
-enum class RawScanTap { NONE, BACK, SWITCH };
+// This screen shows three buttons in place of the normal three-button
+// bar: BACK, the opposite scan mode (WIFI while looking at BLE results, BLE
+// while looking at WiFi results), and SNIFF to open the raw WiFi packet
+// capture screen.
+enum class RawScanTap { NONE, BACK, SWITCH, SNIFF };
 RawScanTap uiRawScanHitTest(int x, int y, int screenW, int screenH);
 
 // Row index (0 = topmost visible, already adjusted for scroll) a tap

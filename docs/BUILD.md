@@ -130,6 +130,30 @@ would try to flash all three to your one board.
 The first build downloads the toolchain + libraries (~200 MB, takes
 a few minutes). Subsequent builds are quick.
 
+**Flash with the CLI script:**
+```sh
+python tools/flash.py
+```
+It asks for the board and the port, then flashes the build in this repo
+from `.pio/build/<board>/`. Build that environment first with
+`pio run -e <board>`. On Windows use `py tools/flash.py` or
+`python tools/flash.py`. It needs Python 3 and esptool
+(`python -m pip install esptool`); a PlatformIO install already has
+esptool and the script finds it. You can also give the values directly:
+```sh
+python tools/flash.py -b cyd-ili9341 -p COM4
+python tools/flash.py --web -b cyd -v latest -p COM4     # released build
+python tools/flash.py --web -b cyd -v v1.55.0           # older release
+python tools/flash.py --list-boards
+python tools/flash.py --list-versions
+python tools/flash.py --list-ports
+```
+`--web` downloads a released build from the site instead of using the
+local build. Without `-p`, the script checks the serial ports and picks
+the board that answers. `--erase` wipes the flash and the saved settings
+first; without it, settings are kept. `--dry-run` prints the esptool
+command without flashing (with `--web` it downloads the files first).
+
 If asked to select a serial port, pick the one labeled
 `USB-SERIAL CH340` (Windows), `/dev/cu.usbserial-*` (macOS), or
 `/dev/ttyUSB0` (Linux).

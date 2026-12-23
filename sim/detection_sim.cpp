@@ -198,6 +198,11 @@ int8_t DetectionEngine::rawWifiRssi(uint8_t) const { return 0; }
 uint8_t DetectionEngine::rawWifiChannel(uint8_t) const { return 0; }
 bool DetectionEngine::rawWifiOpen(uint8_t) const { return false; }
 const uint8_t* DetectionEngine::rawWifiBssid(uint8_t) const { return nullptr; }
+void DetectionEngine::startRawSniff() {}
+uint8_t DetectionEngine::rawSniffCount() const { return 0; }
+const DetectionEngine::RawSniffPacket* DetectionEngine::rawSniffPacket(uint8_t) const { return nullptr; }
+uint32_t DetectionEngine::rawSniffTotal() const { return 0; }
+void DetectionEngine::rawSniffClear() {}
 void DetectionEngine::stopRawScan() {}
 void DetectionEngine::startUpdateRadio() {}
 void DetectionEngine::stopUpdateRadio() {}

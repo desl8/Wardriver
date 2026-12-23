@@ -10,11 +10,114 @@
 #include "log_index.h"
 #include "regulars.h"
 #include "ignore_list.h"
+#include "devmeta.h"
 #include <Arduino.h>
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int g_scroll = 0;
+
+// ---- LOG filters -----------------------------------------------------------
+// One active filter at a time: a preset (all/BLE/WiFi/watched/hunted/ignored)
+// or one detection type. The panel is drawn over the list by uiLogTick().
+enum class LogFilterKind : uint8_t { ALL, BLE, WIFI, WATCHED, HUNTED, IGNORED, NAMED, TYPE };
+static LogFilterKind s_filterKind = LogFilterKind::ALL;
+static DetectionType s_filterType = DetectionType::UNKNOWN;
+static int g_fscroll = 0;
+static const int LOG_FILTER_N = 7 + (int)CATALOGUE_N;
+
+static bool filterActive() { return s_filterKind != LogFilterKind::ALL; }
+
+static bool filterMatches(const uint8_t* mac, uint8_t type, uint8_t channel,
+                          const DetectionEngine& eng) {
+    switch (s_filterKind) {
+        case LogFilterKind::BLE:     return channel == 0;
+        case LogFilterKind::WIFI:    return channel > 0;
+        case LogFilterKind::WATCHED: return eng.isWatched(mac, channel == 0);
+        case LogFilterKind::HUNTED:  return eng.isHunted(mac, channel == 0);
+        case LogFilterKind::IGNORED: return IgnoreList::contains(mac);
+        case LogFilterKind::NAMED:   return DeviceMeta::nicknameFor(mac) != nullptr || DeviceMeta::isFavorite(mac);
+        case LogFilterKind::TYPE:    return type == (uint8_t)s_filterType;
+        default:                     return true;
+    }
+}
+
+static void filterOptionLabel(int i, char* out, size_t n) {
+    switch (i) {
+        case 0: snprintf(out, n, "ALL"); return;
+        case 1: snprintf(out, n, "BLE ONLY"); return;
+        case 2: snprintf(out, n, "WIFI ONLY"); return;
+        case 3: snprintf(out, n, "WATCHED"); return;
+        case 4: snprintf(out, n, "HUNTED"); return;
+        case 5: snprintf(out, n, "IGNORED"); return;
+        case 6: snprintf(out, n, "NAMED / STARRED"); return;
+        default:
+            snprintf(out, n, "TYPE: %s", detectionTypeName(catalogueAt((uint8_t)(i - 7))));
+            return;
+    }
+}
+
+static int filterActiveOption() {
+    switch (s_filterKind) {
+        case LogFilterKind::BLE:     return 1;
+        case LogFilterKind::WIFI:    return 2;
+        case LogFilterKind::WATCHED: return 3;
+        case LogFilterKind::HUNTED:  return 4;
+        case LogFilterKind::IGNORED: return 5;
+        case LogFilterKind::NAMED:   return 6;
+        case LogFilterKind::TYPE: {
+            const uint8_t ci = catalogueIndex(s_filterType);
+            return ci < CATALOGUE_N ? 7 + (int)ci : -1;
+        }
+        default: return 0;
+    }
+}
+
+void uiLogFilterName(char* out, size_t outLen) {
+    if (!out || !outLen) return;
+    switch (s_filterKind) {
+        case LogFilterKind::BLE:     snprintf(out, outLen, "BLE"); return;
+        case LogFilterKind::WIFI:    snprintf(out, outLen, "WIFI"); return;
+        case LogFilterKind::WATCHED: snprintf(out, outLen, "WATCHED"); return;
+        case LogFilterKind::HUNTED:  snprintf(out, outLen, "HUNTED"); return;
+        case LogFilterKind::IGNORED: snprintf(out, outLen, "IGNORED"); return;
+        case LogFilterKind::NAMED:   snprintf(out, outLen, "NAMED"); return;
+        case LogFilterKind::TYPE:    snprintf(out, outLen, "%s", detectionTypeName(s_filterType)); return;
+        default:                     snprintf(out, outLen, "ALL"); return;
+    }
+}
+
+// Kept-row map for the flash half when a filter is active (raw kept-row index).
+static uint16_t* s_fmap    = nullptr;
+static uint16_t  s_fmapN   = 0;
+static uint16_t  s_fmapCap = 0;
+static bool      s_fmapOk  = false;
+static uint16_t  s_fmapKept = 0;
+static uint16_t  s_fmapIdx  = 0;
+static uint8_t   s_fmapKind = 0xFF;
+static uint8_t   s_fmapType = 0xFF;
+
+static void freeFilterMap() {
+    free(s_fmap);
+    s_fmap = nullptr;
+    s_fmapN = s_fmapCap = 0;
+    s_fmapOk = false;
+}
+
+static bool pushFilterMap(uint16_t v) {
+    if (s_fmapN == s_fmapCap) {
+        const uint16_t c = s_fmapCap ? (uint16_t)(s_fmapCap * 2) : 64;
+        uint16_t* grown = (uint16_t*)realloc(s_fmap, (size_t)c * sizeof(uint16_t));
+        if (!grown) return false;
+        s_fmap = grown;
+        s_fmapCap = c;
+    }
+    s_fmap[s_fmapN++] = v;
+    return true;
+}
+
+// ---- where a row comes from ---------------------------------------------
 
 // ---- where a row comes from ---------------------------------------------
 // The first rows are the engine's ring in RAM -- what the board can see, or
@@ -51,6 +154,8 @@ static uint8_t  s_sigCount    = 0xFF;
 static uint32_t s_sigNewest   = 0;
 static uint16_t s_sigKept     = 0;
 static uint32_t s_indexAt     = 0;
+static const Detection* uiLogFlashRow(uint16_t want);
+static void ensureFilterMap(const DetectionEngine& eng);
 
 static void ensureIndex(const DetectionEngine& eng) {
     const uint8_t n = eng.logCount() > 64 ? 64 : eng.logCount();
@@ -76,16 +181,225 @@ static void ensureIndex(const DetectionEngine& eng) {
     invalidatePage();
 }
 
-uint16_t uiLogRowCount(const DetectionEngine& eng) {
+static uint16_t uiLogBaseCount(const DetectionEngine& eng) {
     ensureIndex(eng);
-    return (uint16_t)(eng.logCount() + LogIndex::count());
+    if (!filterActive()) return (uint16_t)(eng.logCount() + LogIndex::count());
+    ensureFilterMap(eng);
+    uint16_t n = 0;
+    for (uint8_t i = 0; i < eng.logCount(); i++) {
+        const Detection* d = eng.logAt(i);
+        if (d && filterMatches(d->mac, (uint8_t)d->type, d->channel, eng)) n++;
+    }
+    return (uint16_t)(n + s_fmapN);
+}
+
+static const Detection* uiLogBaseRow(const DetectionEngine& eng, int idx) {
+    if (idx < 0) return nullptr;
+    if (!filterActive()) {
+        if (idx < (int)eng.logCount()) return eng.logAt((uint8_t)idx);
+        return uiLogFlashRow((uint16_t)(idx - eng.logCount()));
+    }
+    ensureFilterMap(eng);
+    for (uint8_t i = 0; i < eng.logCount(); i++) {
+        const Detection* d = eng.logAt(i);
+        if (!d || !filterMatches(d->mac, (uint8_t)d->type, d->channel, eng)) continue;
+        if (idx == 0) return d;
+        idx--;
+    }
+    if (idx >= (int)s_fmapN) return nullptr;
+    return uiLogFlashRow(s_fmap[idx]);
+}
+
+// ---- DEVICE LIBRARY tab -----------------------------------------------------
+// A compact copy of the newest unique devices, so a tab can sort them without
+// walking flash on every frame. The full row behind each entry is fetched by
+// uiLogRowDetail() when one is opened.
+enum class LogTab : uint8_t { LOG, LIBRARY };
+static LogTab  s_tab = LogTab::LOG;
+static uint8_t s_libSort = 0;   // 0 RECENT, 1 NAME, 2 TYPE, 3 SIGNAL, 4 HITS
+
+struct LibEnt {
+    uint16_t row;
+    uint8_t  mac[6];
+    uint8_t  type;
+    uint8_t  channel;
+    uint8_t  restored;
+    int8_t   rssi;
+    uint16_t hits;
+    uint32_t firstSeen;
+    char     name[20];
+};
+static const uint16_t LIB_CAP = 128;
+static LibEnt   s_lib[LIB_CAP];
+static uint16_t s_libN = 0;
+static bool     s_libOk = false;
+static uint16_t s_libBaseCount = 0xFFFF;
+
+static bool libTab() { return s_tab == LogTab::LIBRARY; }
+
+static const char* libName(const LibEnt& e) {
+    const char* n = DeviceMeta::nicknameFor(e.mac);
+    if (n && n[0]) return n;
+    return e.name;
+}
+
+static int libNameCmp(const LibEnt& a, const LibEnt& b) {
+    const char* x = libName(a);
+    const char* y = libName(b);
+    for (; *x && *y; x++, y++) {
+        const int cx = toupper((unsigned char)*x), cy = toupper((unsigned char)*y);
+        if (cx != cy) return cx - cy;
+    }
+    return toupper((unsigned char)*x) - toupper((unsigned char)*y);
+}
+
+static bool libBefore(const LibEnt& a, const LibEnt& b) {
+    switch (s_libSort) {
+        case 1: {
+            const int c = libNameCmp(a, b);
+            if (c) return c < 0;
+            return memcmp(a.mac, b.mac, 6) < 0;
+        }
+        case 2:
+            if (a.type != b.type) return a.type < b.type;
+            return libNameCmp(a, b) < 0;
+        case 3:
+            if (a.rssi != b.rssi) return a.rssi > b.rssi;
+            return a.row < b.row;
+        case 4:
+            if (a.hits != b.hits) return a.hits > b.hits;
+            return a.row < b.row;
+        default:
+            return a.row < b.row;
+    }
+}
+
+static void rebuildLib(const DetectionEngine& eng) {
+    ensureIndex(eng);
+    const uint16_t baseN = uiLogBaseCount(eng);
+    s_libN = 0;
+    const uint16_t lim = baseN < LIB_CAP ? baseN : LIB_CAP;
+    for (uint16_t i = 0; i < lim; i++) {
+        const Detection* d = uiLogBaseRow(eng, i);
+        if (!d) break;
+        LibEnt& e = s_lib[s_libN];
+        e.row = i;
+        memcpy(e.mac, d->mac, 6);
+        e.type = (uint8_t)d->type;
+        e.channel = d->channel;
+        e.restored = d->restored;
+        e.rssi = d->rssi;
+        e.hits = d->hits ? d->hits : 1;
+        e.firstSeen = d->firstSeen;
+        memcpy(e.name, d->name, sizeof e.name);
+        e.name[sizeof e.name - 1] = '\0';
+        s_libN++;
+    }
+    // Insertion sort: at most 128 entries, and the list is already nearly
+    // ordered for RECENT.
+    for (uint16_t i = 1; i < s_libN; i++) {
+        const LibEnt key = s_lib[i];
+        int j = (int)i - 1;
+        while (j >= 0 && libBefore(key, s_lib[j])) { s_lib[j + 1] = s_lib[j]; j--; }
+        s_lib[j + 1] = key;
+    }
+    s_libOk = true;
+    s_libBaseCount = baseN;
+}
+
+static void ensureLib(const DetectionEngine& eng) {
+    ensureIndex(eng);
+    const uint16_t baseN = uiLogBaseCount(eng);
+    if (!s_libOk || baseN != s_libBaseCount) rebuildLib(eng);
+}
+
+static uint16_t libCount(const DetectionEngine& eng) {
+    ensureLib(eng);
+    uint16_t n = 0;
+    for (uint16_t i = 0; i < s_libN; i++) {
+        const LibEnt& e = s_lib[i];
+        if (!filterActive() || filterMatches(e.mac, e.type, e.channel, eng)) n++;
+    }
+    return n;
+}
+
+static const LibEnt* libAt(const DetectionEngine& eng, int idx) {
+    if (idx < 0) return nullptr;
+    ensureLib(eng);
+    for (uint16_t i = 0; i < s_libN; i++) {
+        const LibEnt& e = s_lib[i];
+        if (filterActive() && !filterMatches(e.mac, e.type, e.channel, eng)) continue;
+        if (idx == 0) return &e;
+        idx--;
+    }
+    return nullptr;
+}
+
+uint16_t uiLogRowCount(const DetectionEngine& eng) {
+    if (libTab()) return libCount(eng);
+    return uiLogBaseCount(eng);
 }
 
 const Detection* uiLogRow(const DetectionEngine& eng, int idx) {
-    if (idx < 0) return nullptr;
-    if (idx < (int)eng.logCount()) return eng.logAt((uint8_t)idx);
+    if (libTab()) {
+        const LibEnt* e = libAt(eng, idx);
+        if (!e) return nullptr;
+        static Detection row;
+        memset(&row, 0, sizeof row);
+        memcpy(row.mac, e->mac, 6);
+        row.rssi      = e->rssi;
+        row.channel   = e->channel;
+        row.type      = e->type < (uint8_t)DetectionType::COUNT ? (DetectionType)e->type : DetectionType::UNKNOWN;
+        row.restored  = e->restored;
+        row.conf      = Confidence::MED_CONF;
+        row.firstSeen = e->firstSeen;
+        row.lastSeen  = 0;
+        row.hits      = e->hits;
+        row.prevRssi  = e->rssi;
+        memcpy(row.name, e->name, sizeof row.name);
+        row.name[sizeof row.name - 1] = '\0';
+        return &row;
+    }
+    return uiLogBaseRow(eng, idx);
+}
 
-    const uint16_t want = (uint16_t)(idx - eng.logCount());
+const Detection* uiLogRowDetail(const DetectionEngine& eng, int idx) {
+    if (libTab()) {
+        const LibEnt* e = libAt(eng, idx);
+        if (!e) return nullptr;
+        return uiLogBaseRow(eng, e->row);
+    }
+    return uiLogBaseRow(eng, idx);
+}
+
+bool uiLogIsLibrary() { return libTab(); }
+
+void uiLogSetTab(int tab) {
+    const LogTab t = tab == 1 ? LogTab::LIBRARY : LogTab::LOG;
+    if (t == s_tab) return;
+    s_tab = t;
+    g_scroll = 0;
+    invalidatePage();
+    s_libOk = false;
+}
+
+void uiLogSortCycle() {
+    s_libSort = (uint8_t)((s_libSort + 1) % 5);
+    g_scroll = 0;
+    s_libOk = false;
+}
+
+static const char* sortLabel() {
+    switch (s_libSort) {
+        case 1: return "NAME";
+        case 2: return "TYPE";
+        case 3: return "SIGNAL";
+        case 4: return "HITS";
+        default: return "RECENT";
+    }
+}
+
+static const Detection* uiLogFlashRow(uint16_t want) {
     if (want >= LogIndex::count()) return nullptr;
     if (!s_pageOk || want < s_pageFrom || want >= (uint16_t)(s_pageFrom + s_pageGot)) {
         uint16_t at[PAGE];
@@ -129,16 +443,79 @@ const Detection* uiLogRow(const DetectionEngine& eng, int idx) {
     return &row;
 }
 
+// Walk the flash half once when a filter is on, keeping the kept-row
+// positions that match. Signature-checked: rebuilds when the filter, the
+// deduplicated index or the black box's count changes.
+static void ensureFilterMap(const DetectionEngine& eng) {
+    if (!filterActive()) return;
+    const uint16_t kept = BlackBox::detectionsKept();
+    const uint16_t idxN = LogIndex::count();
+    if (s_fmapOk && s_fmapKept == kept && s_fmapIdx == idxN &&
+        s_fmapKind == (uint8_t)s_filterKind && s_fmapType == (uint8_t)s_filterType) return;
+    s_fmapN = 0;
+    uint16_t r = 0;
+    while (r < idxN) {
+        uint16_t at[PAGE];
+        uint8_t n = 0;
+        const uint16_t base = r;
+        while (r < idxN && n < PAGE) {
+            uint16_t p;
+            if (!LogIndex::position(r, p)) { r = idxN; break; }
+            at[n++] = p;
+            r++;
+        }
+        if (!n) break;
+        BlackBox::DetRecord recs[PAGE];
+        const uint8_t got = (uint8_t)BlackBox::readDetectionsAt(at, n, recs);
+        for (uint8_t k = 0; k < got; k++) {
+            if (filterMatches(recs[k].mac, recs[k].type, recs[k].channel, eng)) {
+                if (!pushFilterMap((uint16_t)(base + k))) break;
+            }
+        }
+        if (got < n) break;
+    }
+    s_fmapOk = true;
+    s_fmapKept = kept;
+    s_fmapIdx = idxN;
+    s_fmapKind = (uint8_t)s_filterKind;
+    s_fmapType = (uint8_t)s_filterType;
+}
+
+void uiLogFilterSelectIndex(int option) {
+    if (option < 0 || option >= LOG_FILTER_N) return;
+    switch (option) {
+        case 0: s_filterKind = LogFilterKind::ALL; break;
+        case 1: s_filterKind = LogFilterKind::BLE; break;
+        case 2: s_filterKind = LogFilterKind::WIFI; break;
+        case 3: s_filterKind = LogFilterKind::WATCHED; break;
+        case 4: s_filterKind = LogFilterKind::HUNTED; break;
+        case 5: s_filterKind = LogFilterKind::IGNORED; break;
+        case 6: s_filterKind = LogFilterKind::NAMED; break;
+        default:
+            s_filterKind = LogFilterKind::TYPE;
+            s_filterType = catalogueAt((uint8_t)(option - 7));
+            break;
+    }
+    g_scroll = 0;
+    g_fscroll = 0;
+    invalidatePage();
+    s_fmapOk = false;
+    s_indexWanted = true;
+}
+
 void uiLogLeave() {
     // The index's position list (up to 4 KB) is only for this screen; it
     // used to stay allocated from the first LOG visit until a restart.
     if (LogIndex::filtering()) LogIndex::release();
+    freeFilterMap();
     s_indexWanted = true;
 }
 
 void uiLogInit(TFT_eSPI& t) {
     g_scroll = 0;
+    g_fscroll = 0;
     invalidatePage();
+    freeFilterMap();
     s_indexWanted = true;
     // fillScreen() relies on TFT_eSPI's base-class width/height, which
     // TFT_eSprite::createSprite() never updates — it leaves stale
@@ -345,24 +722,325 @@ static void rowLayout(TFT_eSPI& t, int bodyTop, int& detailY, int& rowH) {
     (void)bodyTop;
 }
 
+// Tab strip, filter strip (and sort strip in the library), then the list.
+static int logStripH() { return Theme::compact() ? 13 : 19; }
+static int logTabH()   { return Theme::compact() ? 15 : 18; }
+static int logTabTop() { return 16; }
+static int logFilterTop() { return 16 + logTabH(); }
+static int logSortTop()   { return logFilterTop() + logStripH(); }
+static int logListTop() {
+    return 16 + logTabH() + logStripH() + (libTab() ? logStripH() : 0);
+}
+
+int uiLogTabHit(int x, int y, int screenW, int screenH) {
+    (void)screenH;
+    const int top = logTabTop(), h = logTabH();
+    if (y < top || y >= top + h) return -1;
+    if (x < 32 || x >= screenW) return -1;
+    const int mid = 32 + (screenW - 32) / 2;
+    return x < mid ? 0 : 1;
+}
+
+bool uiLogSortBarHit(int x, int y, int screenW, int screenH) {
+    (void)screenH;
+    if (!libTab()) return false;
+    const int top = logSortTop(), h = logStripH();
+    return x >= 32 && x < screenW - 2 && y >= top && y < top + h;
+}
+
 int uiLogRowAt(TFT_eSPI& t, int x, int y, int screenW, int screenH) {
     Theme::ButtonBarGeom bar = Theme::computeButtonBar(screenW, screenH);
-    const int bodyTop = 16, bodyBottom = bar.y - 4;
+    const int bodyTop = logListTop(), bodyBottom = bar.y - 4;
+    if (x >= screenW - 16) return -1;        // the scrollbar's touch lane
     if (y < bodyTop || y >= bodyBottom) return -1;
     int detailY, rowH;
     rowLayout(t, bodyTop, detailY, rowH);
     return g_scroll + (y - bodyTop) / rowH;
 }
 
+// ---- wide, draggable scrollbar --------------------------------------------
+static void drawLogScrollbar(TFT_eSPI& t, int w, int top, int bodyH,
+                             int count, int visible) {
+    if (count <= visible || visible <= 0 || bodyH <= 0) return;
+    const int bw = 8;
+    const int bx = w - bw - 4;
+    t.fillRect(bx, top, bw, bodyH, Theme::W95_SHADOW);
+    t.drawRect(bx, top, bw, bodyH, Theme::PURPLE);
+    int most = count - visible + 2;
+    if (most < 0) most = 0;
+    int th = bodyH * visible / count;
+    if (th < 16) th = 16;
+    if (th > bodyH) th = bodyH;
+    int off = g_scroll;
+    if (off > most) off = most;
+    if (off < 0) off = 0;
+    const int ty = top + (most > 0 ? (bodyH - th) * off / most : 0);
+    t.fillRect(bx + 1, ty + 1, bw - 2, th - 2, Theme::CYAN);
+    t.drawRect(bx, ty, bw, th, Theme::WHITE);
+}
+
+bool uiLogScrollbarHit(TFT_eSPI& t, int x, int y, int screenW, int screenH,
+                       const DetectionEngine& eng) {
+    Theme::ButtonBarGeom bar = Theme::computeButtonBar(screenW, screenH);
+    const int top = logListTop(), bottom = bar.y - 4;
+    if (x < screenW - 16 || x >= screenW) return false;
+    if (y < top || y >= bottom) return false;
+    int detailY, rowH;
+    rowLayout(t, top, detailY, rowH);
+    if (rowH <= 0) return false;
+    const int visible = (bottom - top) / rowH;
+    return uiLogRowCount(eng) > (uint16_t)visible;
+}
+
+void uiLogScrollbarDrag(TFT_eSPI& t, int y, int screenW, int screenH,
+                        const DetectionEngine& eng) {
+    Theme::ButtonBarGeom bar = Theme::computeButtonBar(screenW, screenH);
+    const int top = logListTop(), bottom = bar.y - 4;
+    const int bodyH = bottom - top;
+    if (bodyH <= 0) return;
+    int detailY, rowH;
+    rowLayout(t, top, detailY, rowH);
+    if (rowH <= 0) return;
+    const int visible = bodyH / rowH;
+    const int count = uiLogRowCount(eng);
+    if (count <= visible) return;
+    int most = count - visible + 2;
+    if (most < 0) most = 0;
+    int fy = y - top;
+    if (fy < 0) fy = 0;
+    if (fy > bodyH) fy = bodyH;
+    g_scroll = (int)((long)most * fy / bodyH);
+    invalidatePage();
+}
+
+// ---- filter panel ---------------------------------------------------------
+static void filterPanelRects(TFT_eSPI& t, int w, int h, int& px, int& py,
+                             int& pw, int& ph, int& rowH) {
+    (void)t;
+    pw = w - 16;
+    if (pw > 260) pw = 260;
+    ph = h - 24;
+    if (ph > 300) ph = 300;
+    px = (w - pw) / 2;
+    py = (h - ph) / 2;
+    rowH = Theme::compact() ? 13 : 17;
+}
+
+static int filterVisibleRows(TFT_eSPI& t, int h, int& top, int& bottom) {
+    int px, py, pw, ph, rowH;
+    filterPanelRects(t, t.width(), h, px, py, pw, ph, rowH);
+    top = py + 16;
+    bottom = py + ph - 4;
+    int v = (bottom - top) / rowH;
+    if (v < 1) v = 1;
+    return v;
+}
+
+bool uiLogFilterPanelHit(TFT_eSPI& t, int x, int y, int screenW, int screenH) {
+    int px, py, pw, ph, rowH;
+    filterPanelRects(t, screenW, screenH, px, py, pw, ph, rowH);
+    return x >= px && x <= px + pw && y >= py && y <= py + ph;
+}
+
+int uiLogFilterHit(TFT_eSPI& t, int x, int y, int screenW, int screenH) {
+    int px, py, pw, ph, rowH;
+    filterPanelRects(t, screenW, screenH, px, py, pw, ph, rowH);
+    int top, bottom;
+    const int vis = filterVisibleRows(t, screenH, top, bottom);
+    if (x < px || x > px + pw || y < top || y >= bottom) return -1;
+    int most = LOG_FILTER_N - vis;
+    if (most < 0) most = 0;
+    if (g_fscroll > most) g_fscroll = most;
+    if (g_fscroll < 0) g_fscroll = 0;
+    const int row = g_fscroll + (y - top) / rowH;
+    return row >= 0 && row < LOG_FILTER_N ? row : -1;
+}
+
+void uiLogFilterScroll(int delta) {
+    g_fscroll += delta;
+    if (g_fscroll < 0) g_fscroll = 0;
+}
+
+bool uiLogFilterBarHit(TFT_eSPI& t, int x, int y, int screenW, int screenH) {
+    (void)t;
+    (void)screenH;
+    const int top = logFilterTop(), h = logStripH();
+    return x >= 32 && x < screenW - 2 && y >= top && y < top + h;
+}
+
+static void drawTabStrip(TFT_eSPI& t, int w) {
+    const int sy = logTabTop(), sh = logTabH();
+    const int x0 = 32, x1 = w;
+    const int mid = x0 + (x1 - x0) / 2;
+    t.fillRect(x0, sy, x1 - x0, sh, Theme::BG);
+    t.setTextWrap(false);
+    t.setTextSize(1);
+    const int ty = sy + (sh - t.fontHeight()) / 2;
+    const bool lib = libTab();
+    if (!lib) t.fillRect(x0, sy, mid - x0, sh - 1, Theme::PURPLE);
+    else     t.fillRect(mid, sy, x1 - mid, sh - 1, Theme::PURPLE);
+    t.setTextColor(lib ? Theme::CYAN : Theme::WHITE, lib ? Theme::BG : Theme::PURPLE);
+    const char* l = "LOG";
+    t.setCursor(x0 + (mid - x0 - t.textWidth(l)) / 2, ty);
+    t.print(l);
+    t.setTextColor(lib ? Theme::WHITE : Theme::CYAN, lib ? Theme::PURPLE : Theme::BG);
+    const char* r = Theme::compact() ? "LIBRARY" : "DEVICE LIBRARY";
+    t.setCursor(mid + (x1 - mid - t.textWidth(r)) / 2, ty);
+    t.print(r);
+    t.drawFastHLine(x0, sy + sh - 1, x1 - x0, Theme::PURPLE);
+}
+
+static void drawSortStrip(TFT_eSPI& t, int w) {
+    const int sy = logSortTop(), sh = logStripH();
+    t.fillRect(32, sy, w - 32, sh, Theme::BG);
+    t.drawFastHLine(32, sy + sh - 1, w - 32, Theme::PURPLE);
+    t.setTextWrap(false);
+    t.setTextSize(1);
+    const int ty = sy + (sh - t.fontHeight()) / 2;
+    t.setTextColor(Theme::CYAN, Theme::BG);
+    t.setCursor(34, ty);
+    t.print("SORT:");
+    t.setTextColor(Theme::AMBER, Theme::BG);
+    t.print(sortLabel());
+    const char* hint = "[ CHANGE ]";
+    const int hx = w - t.textWidth(hint) - 4;
+    if (hx > 34 + t.textWidth("SORT: SIGNAL") + 6) {
+        t.setTextColor(Theme::VAPOR_PINK, Theme::BG);
+        t.setCursor(hx, ty);
+        t.print(hint);
+    }
+}
+
+static void drawFilterStrip(TFT_eSPI& t, int w) {
+    const int sy = logFilterTop(), sh = logStripH();
+    // Leave the top-left corner icons (they reach to y=20) untouched.
+    t.fillRect(32, sy, w - 32, sh, Theme::BG);
+    t.drawFastHLine(32, sy + sh - 1, w - 32, Theme::PURPLE);
+    t.setTextWrap(false);
+    t.setTextSize(1);
+    char fn[28];
+    uiLogFilterName(fn, sizeof fn);
+    char label[44];
+    snprintf(label, sizeof label, "FILTER: %s", fn);
+    const int ty = sy + (sh - t.fontHeight()) / 2;
+    t.setTextColor(Theme::CYAN, Theme::BG);
+    t.setCursor(34, ty);
+    t.print("FILTER:");
+    t.setTextColor(filterActive() ? Theme::AMBER : Theme::WHITE, Theme::BG);
+    t.print(fn);
+    const char* hint = "[ CHANGE ]";
+    const int hx = w - t.textWidth(hint) - 4;
+    if (hx > 34 + t.textWidth(label) + 4) {
+        t.setTextColor(Theme::VAPOR_PINK, Theme::BG);
+        t.setCursor(hx, ty);
+        t.print(hint);
+    }
+}
+
+static void drawFilterPanel(TFT_eSPI& t, int w, int h) {
+    int px, py, pw, ph, rowH;
+    filterPanelRects(t, w, h, px, py, pw, ph, rowH);
+    int top, bottom;
+    const int vis = filterVisibleRows(t, h, top, bottom);
+    int most = LOG_FILTER_N - vis;
+    if (most < 0) most = 0;
+    if (g_fscroll > most) g_fscroll = most;
+    if (g_fscroll < 0) g_fscroll = 0;
+
+    t.fillRoundRect(px, py, pw, ph, 6, Theme::BG);
+    t.drawRoundRect(px, py, pw, ph, 6, Theme::PURPLE);
+    t.setTextWrap(false);
+    t.setTextSize(1);
+    t.setTextColor(Theme::CYAN, Theme::BG);
+    t.setCursor(px + 8, py + 4);
+    t.print("LOG FILTER");
+    const char* hint = "TAP ONE";
+    const int hx = px + pw - t.textWidth(hint) - 6;
+    if (hx > px + 8 + t.textWidth("LOG FILTER") + 4) {
+        t.setTextColor(Theme::W95_SHADOW, Theme::BG);
+        t.setCursor(hx, py + 4);
+        t.print(hint);
+    }
+    t.drawFastHLine(px + 4, py + 15, pw - 8, Theme::PURPLE);
+
+    const int active = filterActiveOption();
+    for (int i = 0; i < vis; i++) {
+        const int opt = g_fscroll + i;
+        if (opt >= LOG_FILTER_N) break;
+        const int ry = top + i * rowH;
+        char lbl[32];
+        filterOptionLabel(opt, lbl, sizeof lbl);
+        const bool on = opt == active;
+        if (on) {
+            t.fillRect(px + 4, ry, pw - 8 - 10, rowH - 1, Theme::PURPLE);
+            t.setTextColor(Theme::WHITE, Theme::PURPLE);
+        } else {
+            t.setTextColor(opt < 6 ? Theme::AMBER : Theme::VAPOR_PINK, Theme::BG);
+        }
+        t.setCursor(px + 10, ry + (rowH - t.fontHeight()) / 2 + 1);
+        t.print(lbl);
+        if (on) {
+            const char* sel = "* ";
+            const int sx = px + 4 + 6;
+            (void)sel; (void)sx;
+        }
+    }
+    if (most > 0) {
+        const int sx = px + pw - 9, bh = bottom - top;
+        t.drawFastVLine(sx, top, bh, Theme::PURPLE);
+        int th = bh * vis / LOG_FILTER_N;
+        if (th < 10) th = 10;
+        const int ty = top + (bh - th) * g_fscroll / most;
+        t.fillRect(sx - 1, ty, 3, th, Theme::CYAN);
+    }
+}
+
+static uint16_t deviceNameColor(const uint8_t* mac, uint16_t fallback) {
+    switch (DeviceMeta::colorFor(mac)) {
+        case 1: return Theme::CYAN;
+        case 2: return Theme::GREEN;
+        case 3: return Theme::AMBER;
+        case 4: return Theme::VAPOR_PINK;
+        case 5: return Theme::VAPOR_PURPLE;
+        case 6: return Theme::WHITE;
+        default: return fallback;
+    }
+}
+
+static void drawFavStar(TFT_eSPI& t, int cx, int cy, int r, uint16_t col) {
+    int px[10], py[10];
+    for (int i = 0; i < 10; i++) {
+        const float a = -1.5707963f + (float)i * 0.6283185f;
+        const float rr = (i & 1) ? r * 0.42f : (float)r;
+        px[i] = cx + (int)(rr * cosf(a));
+        py[i] = cy + (int)(rr * sinf(a));
+    }
+    for (int i = 0; i < 10; i++)
+        t.fillTriangle(cx, cy, px[i], py[i], px[(i + 1) % 10], py[(i + 1) % 10], col);
+}
+
+static const char* colorName(uint8_t c) {
+    switch (c) {
+        case 1: return "CYAN";
+        case 2: return "GREEN";
+        case 3: return "AMBER";
+        case 4: return "PINK";
+        case 5: return "PURPLE";
+        case 6: return "WHITE";
+        default: return "DEFAULT";
+    }
+}
+
 void uiLogTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, int scrollOffset,
                bool confirmPending, const char* confirmLabel,
                bool infoPending, const char* infoTypeName, const char* infoText,
-               bool confirmWatched, bool confirmHunted, bool confirmIgnored) {
+               bool confirmWatched, bool confirmHunted, bool confirmIgnored,
+               bool filterOpen) {
     int w = t.width();
     int h = t.height();
 
     Theme::ButtonBarGeom bar = Theme::computeButtonBar(w, h);
-    const int bodyTop    = 16;
+    const int bodyTop    = logListTop();
     const int bodyBottom = bar.y - 4;
     const int bodyH      = bodyBottom - bodyTop;
 
@@ -402,9 +1080,13 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
     }
     Theme::restorePalette(saved);
     // Title bar
-    char title[32];
-    snprintf(title, sizeof(title), ">> LOG  (%u) <<", (unsigned)uiLogRowCount(eng));
+    char title[40];
+    if (libTab()) snprintf(title, sizeof(title), Theme::compact() ? ">> DEV LIB (%u) <<" : ">> DEVICE LIBRARY (%u) <<", (unsigned)uiLogRowCount(eng));
+    else          snprintf(title, sizeof(title), ">> LOG  (%u) <<", (unsigned)uiLogRowCount(eng));
     Theme::drawTitleBar(t, title);
+    drawTabStrip(t, w);
+    drawFilterStrip(t, w);
+    if (libTab()) drawSortStrip(t, w);
 
     const uint16_t count = uiLogRowCount(eng);
 
@@ -414,7 +1096,7 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
         uint16_t col = Theme::blend(Theme::GREEN, Theme::CYAN, (uint16_t)(pulse * 200.0f));
         t.setTextSize(3);
         t.setTextColor(col, Theme::BG);
-        const char* msg = "LOG EMPTY";
+        const char* msg = libTab() ? "LIBRARY EMPTY" : "LOG EMPTY";
         int mw = t.textWidth(msg);
         t.setCursor((w - mw) / 2, bodyTop + bodyH / 3);
         t.print(msg);
@@ -427,7 +1109,8 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
         t.print(sub);
 
         Theme::drawButtonBar(t, ButtonId::LOG, Theme::ButtonBarMode::LOG);
-        if (infoPending)        Theme::drawInfoPanel(t, w, h, now, infoTypeName, infoText);
+        if (filterOpen)          drawFilterPanel(t, w, h);
+        else if (infoPending)    Theme::drawInfoPanel(t, w, h, now, infoTypeName, infoText);
         else if (confirmPending) drawConfirmPanel(t, w, h, confirmLabel, confirmWatched, confirmHunted, confirmIgnored);
         return;
     }
@@ -484,10 +1167,14 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
             t.setTextColor(kept ? dim : Theme::CYAN, Theme::BG);
             t.setCursor(rsX + t.textWidth("-100") - t.textWidth(rs), ty);
             t.print(rs);
-            // The name, or the regulars' name for it, or the address's tail.
+                        // The nickname, or the regulars' name, or the device's own name,
+            // or the address's tail.
             char nm[40], pv[40];
-            const char* reg = Regulars::nameFor(d->mac);
-            if (reg)             snprintf(nm, sizeof nm, "%s", reg);
+            const char* nick = DeviceMeta::nicknameFor(d->mac);
+            const bool fav = DeviceMeta::isFavorite(d->mac);
+            const char* reg = nick ? nullptr : Regulars::nameFor(d->mac);
+            if (nick)            snprintf(nm, sizeof nm, "%s", nick);
+            else if (reg)        snprintf(nm, sizeof nm, "%s", reg);
             else if (d->name[0]) snprintf(nm, sizeof nm, "%s", Privacy::name(d->name, pv, sizeof pv));
             else { char mac[24]; Privacy::mac(mac, sizeof mac, d->mac); const size_t ml = strlen(mac);
                    snprintf(nm, sizeof nm, "%s", ml > 8 ? mac + ml - 8 : mac); }
@@ -500,9 +1187,12 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
 #else
             const int nx = 6 + t.textWidth("EVIL TWIN") + 6, nmax = rsX - 6 - nx;
 #endif
-            while (nm[0] && t.textWidth(nm) > nmax) nm[strlen(nm) - 1] = '\0';
-            t.setTextColor(kept ? dim : (reg ? Theme::VAPOR_PINK : Theme::WHITE), Theme::BG);
-            t.setCursor(nx, ty);
+            const int starW = fav ? 12 : 0;
+            while (nm[0] && t.textWidth(nm) > nmax - starW) nm[strlen(nm) - 1] = '\0';
+            if (fav) drawFavStar(t, nx + 5, ty + t.fontHeight() / 2, 5, kept ? dim : Theme::AMBER);
+            const uint16_t ncol = deviceNameColor(d->mac, reg || nick ? Theme::VAPOR_PINK : Theme::WHITE);
+            t.setTextColor(kept ? dim : ncol, Theme::BG);
+            t.setCursor(nx + starW, ty);
             t.print(nm);
             y += rowH;
             continue;
@@ -604,15 +1294,20 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
         // keep the columns visibly separate at a glance.
         // A regular's neighbour-name comes first, in pink, then whatever the
         // device calls itself. "Gary" on its own when it calls itself nothing.
-        const char* reg = Regulars::nameFor(d->mac);
-        if (d->name[0] || reg) {
+        const char* nick = DeviceMeta::nicknameFor(d->mac);
+        const bool fav = DeviceMeta::isFavorite(d->mac);
+        const char* reg = nick ? nullptr : Regulars::nameFor(d->mac);
+        if (d->name[0] || reg || nick) {
             const int nameX   = labelEnd + 8;
-            const int nameMax = (w - tw - 14) - 6 - nameX;
+            const int starW   = fav ? 12 : 0;
+            const int nameMax = (w - tw - 14) - 6 - nameX - starW;
             if (nameMax > 0) {
                 char nm[sizeof(d->name) + 16];
                 char pv[40];
                 const char* own = Privacy::name(d->name, pv, sizeof pv);
-                if (reg && d->name[0]) snprintf(nm, sizeof nm, "%s: %s", reg, own);
+                if (nick && d->name[0]) snprintf(nm, sizeof nm, "%s: %s", nick, own);
+                else if (nick)         snprintf(nm, sizeof nm, "%s", nick);
+                else if (reg && d->name[0]) snprintf(nm, sizeof nm, "%s: %s", reg, own);
                 else if (reg)          snprintf(nm, sizeof nm, "%s", reg);
                 else                   snprintf(nm, sizeof nm, "%s", own);
                 while (nm[0] && t.textWidth(nm) > nameMax) nm[strlen(nm) - 1] = '\0';
@@ -620,8 +1315,11 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
                     // Centred against the size-2 type label beside it.
                     // Sharing its top edge would leave the small text
                     // hanging off the cap height of the big text.
-                    t.setTextColor(kept ? dim : (reg ? Theme::VAPOR_PINK : Theme::WHITE), Theme::BG);
-                    t.setCursor(nameX, y + topPad + (nameH - detailH) / 2);
+                    const int ny = y + topPad + (nameH - detailH) / 2;
+                    if (fav) drawFavStar(t, nameX + 5, ny + detailH / 2, 5, kept ? dim : Theme::AMBER);
+                    const uint16_t ncol = deviceNameColor(d->mac, reg || nick ? Theme::VAPOR_PINK : Theme::WHITE);
+                    t.setTextColor(kept ? dim : ncol, Theme::BG);
+                    t.setCursor(nameX + starW, ny);
                     t.print(nm);
                 }
             }
@@ -631,15 +1329,185 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
     }
     Theme::bodyFontOff(t);
 
-    // Scroll position indicator -- reserved 10px on the right edge
-    // (the timestamp column above already stops short of the true
-    // edge to make room for it) so there's finally a visual hint this
-    // list can hold more than what's on screen.
-    Theme::drawScrollbar(t, w - 4, bodyTop, bodyH, count, max, g_scroll);
+    // Wide scrollbar on the right edge: drag it to jump through the list.
+    drawLogScrollbar(t, w, bodyTop, bodyH, count, max);
 
     // Bottom soft buttons
     Theme::drawButtonBar(t, ButtonId::LOG, Theme::ButtonBarMode::LOG);
 
-    if (infoPending)        Theme::drawInfoPanel(t, w, h, now, infoTypeName, infoText);
+    if (filterOpen)          drawFilterPanel(t, w, h);
+    else if (infoPending)    Theme::drawInfoPanel(t, w, h, now, infoTypeName, infoText);
     else if (confirmPending) drawConfirmPanel(t, w, h, confirmLabel, confirmWatched, confirmHunted, confirmIgnored);
+}
+
+// ---- nickname / star / colour editor ---------------------------------------
+// A full-screen overlay over the LOG list. Long-press a DEVICE LIBRARY row to
+// open it. The readout edits the nickname; STAR and COLOR take effect at once.
+static bool    s_rnOpen = false;
+static uint8_t s_rnMac[6];
+static char    s_rnBuf[DeviceMeta::NICK_MAX + 1];
+static uint8_t s_rnLen = 0;
+
+static const char* const RN_KEYS[] = {
+    "A","B","C","D","E","F","G",
+    "H","I","J","K","L","M","N",
+    "O","P","Q","R","S","T","U",
+    "V","W","X","Y","Z","0","1",
+    "2","3","4","5","6","7","8",
+    "9","SPACE","DEL","CLR","CANCEL","OK",""
+};
+static const int RN_KEY_N = (int)(sizeof(RN_KEYS) / sizeof(RN_KEYS[0]));
+
+struct RnLayout {
+    int px, py, pw, ph;
+    int rdY, rdH;
+    int btnY, btnH, starX, starW, colX, colW;
+    int gx, gy, cw, ch, cgap;
+};
+
+static int s_rnW = 320, s_rnH = 240;
+
+static void rnLayout(int w, int h, RnLayout& L) {
+    const int pad = 4;
+    L.px = 4; L.py = 4; L.pw = w - 8; L.ph = h - 8;
+    L.rdY = L.py + pad;
+    L.rdH = Theme::compact() ? 14 : 20;
+    L.btnY = L.rdY + L.rdH + 4;
+    L.btnH = Theme::compact() ? 14 : 20;
+    L.starX = L.px + pad;
+    L.starW = (L.pw - 3 * pad) / 2;
+    L.colX = L.starX + L.starW + pad;
+    L.colW = L.starW;
+    L.gx = L.px + pad;
+    L.gy = L.btnY + L.btnH + 4;
+    L.cgap = 2;
+    L.cw = (L.pw - 2 * pad - 6 * L.cgap) / 7;
+    const int avail = (L.py + L.ph - pad) - L.gy;
+    L.ch = (avail - 5 * L.cgap) / 6;
+}
+
+void uiLogRenameStart(const uint8_t* mac) {
+    memcpy(s_rnMac, mac, 6);
+    const char* cur = DeviceMeta::nicknameFor(mac);
+    s_rnLen = 0;
+    s_rnBuf[0] = '\0';
+    if (cur) {
+        while (s_rnLen < DeviceMeta::NICK_MAX && cur[s_rnLen]) {
+            s_rnBuf[s_rnLen] = cur[s_rnLen];
+            s_rnLen++;
+        }
+        s_rnBuf[s_rnLen] = '\0';
+    }
+    s_rnOpen = true;
+}
+
+bool uiLogRenameOpen() { return s_rnOpen; }
+
+void uiLogRenameTick(TFT_eSPI& t, uint32_t now) {
+    if (!s_rnOpen) return;
+    const int w = t.width(), h = t.height();
+    s_rnW = w; s_rnH = h;
+    RnLayout L;
+    rnLayout(w, h, L);
+    Theme::Palette saved = Theme::dimPaletteForOverlay(110);
+    t.fillRect(L.px, L.py, L.pw, L.ph, Theme::BG);
+    t.drawRect(L.px, L.py, L.pw, L.ph, Theme::PURPLE);
+
+    // Readout
+    t.fillRect(L.px + 4, L.rdY, L.pw - 8, L.rdH, Theme::BLACK);
+    t.drawRect(L.px + 4, L.rdY, L.pw - 8, L.rdH, Theme::GREEN);
+    t.setTextWrap(false);
+    t.setTextSize(Theme::compact() ? 1 : 2);
+    const bool hasNick = DeviceMeta::nicknameFor(s_rnMac) != nullptr;
+    const uint16_t ncol = deviceNameColor(s_rnMac, Theme::WHITE);
+    t.setTextColor(ncol, Theme::BLACK);
+    char shown[DeviceMeta::NICK_MAX + 2];
+    snprintf(shown, sizeof shown, "%s%s", s_rnBuf[0] ? s_rnBuf : (hasNick ? "" : "NAME"), ((now / 400) % 2) ? "_" : " ");
+    int tx = L.px + 8;
+    if (t.textWidth(shown) > L.pw - 16) tx = L.px + L.pw - 8 - t.textWidth(shown);
+    t.setCursor(tx, L.rdY + (L.rdH - t.fontHeight()) / 2);
+    t.print(shown);
+
+    // STAR and COLOR buttons
+    const bool fav = DeviceMeta::isFavorite(s_rnMac);
+    Theme::drawButton(t, L.starX, L.btnY, L.starW, L.btnH, fav ? "UNSTAR" : "STAR", fav);
+    char colLbl[20];
+    snprintf(colLbl, sizeof colLbl, "COLOR: %s", colorName(DeviceMeta::colorFor(s_rnMac)));
+    Theme::drawButton(t, L.colX, L.btnY, L.colW, L.btnH, colLbl, false);
+
+    // Keys
+    for (int i = 0; i < RN_KEY_N; i++) {
+        const char* k = RN_KEYS[i];
+        if (!k[0]) continue;
+        const int cx = L.gx + (i % 7) * (L.cw + L.cgap);
+        const int cy = L.gy + (i / 7) * (L.ch + L.cgap);
+        const bool special = strlen(k) > 1;
+        t.fillRect(cx, cy, L.cw, L.ch, special ? Theme::W95_SHADOW : Theme::BG);
+        t.drawRect(cx, cy, L.cw, L.ch, Theme::PURPLE);
+        t.setTextSize(1);
+        if (!special && L.cw >= 18 && L.ch >= 18) t.setTextSize(2);
+        while (t.textWidth(k) > L.cw - 3) t.setTextSize(1);
+        t.setTextColor(special ? Theme::AMBER : Theme::WHITE, special ? Theme::W95_SHADOW : Theme::BG);
+        t.setCursor(cx + (L.cw - t.textWidth(k)) / 2, cy + (L.ch - t.fontHeight()) / 2);
+        t.print(k);
+    }
+    Theme::restorePalette(saved);
+}
+
+bool uiLogRenameTap(int x, int y, uint32_t now) {
+    (void)now;
+    if (!s_rnOpen) return false;
+    RnLayout L;
+    rnLayout(s_rnW, s_rnH, L);
+    if (x >= L.starX && x <= L.starX + L.starW && y >= L.btnY && y <= L.btnY + L.btnH) {
+        DeviceMeta::toggleFavorite(s_rnMac);
+        return true;
+    }
+    if (x >= L.colX && x <= L.colX + L.colW && y >= L.btnY && y <= L.btnY + L.btnH) {
+        DeviceMeta::cycleColor(s_rnMac);
+        return true;
+    }
+    for (int i = 0; i < RN_KEY_N; i++) {
+        const char* k = RN_KEYS[i];
+        if (!k[0]) continue;
+        const int cx = L.gx + (i % 7) * (L.cw + L.cgap);
+        const int cy = L.gy + (i / 7) * (L.ch + L.cgap);
+        if (x < cx || x > cx + L.cw || y < cy || y > cy + L.ch) continue;
+        if (!strcmp(k, "SPACE")) {
+            if (s_rnLen < DeviceMeta::NICK_MAX) { s_rnBuf[s_rnLen++] = ' '; s_rnBuf[s_rnLen] = '\0'; }
+        } else if (!strcmp(k, "DEL")) {
+            if (s_rnLen) s_rnBuf[--s_rnLen] = '\0';
+        } else if (!strcmp(k, "CLR")) {
+            s_rnLen = 0; s_rnBuf[0] = '\0';
+        } else if (!strcmp(k, "CANCEL")) {
+            s_rnOpen = false;
+        } else if (!strcmp(k, "OK")) {
+            DeviceMeta::setNickname(s_rnMac, s_rnBuf);
+            s_rnOpen = false;
+        } else if (s_rnLen < DeviceMeta::NICK_MAX) {
+            s_rnBuf[s_rnLen++] = k[0];
+            s_rnBuf[s_rnLen] = '\0';
+        }
+        return true;
+    }
+    return true;
+}
+
+void uiLogRenameKey(char c) {
+    if (!s_rnOpen) return;
+    if (c == '\r') c = '\n';
+    if (c == '\b' || c == 0x7F) {
+        if (s_rnLen) s_rnBuf[--s_rnLen] = '\0';
+        return;
+    }
+    if (c == '\n') {
+        DeviceMeta::setNickname(s_rnMac, s_rnBuf);
+        s_rnOpen = false;
+        return;
+    }
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ')) return;
+    if (s_rnLen >= DeviceMeta::NICK_MAX) return;
+    s_rnBuf[s_rnLen++] = c;
+    s_rnBuf[s_rnLen] = '\0';
 }

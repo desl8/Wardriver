@@ -267,7 +267,8 @@ enum class AppState : uint8_t {
 #endif
     CRYPTID_GUIDE    = 43, // CRYPTID FIELD GUIDE, from Settings: Mothman's page. See ui_cryptid_guide.h.
     ALERT_FILTER     = 45, // ALERT FILTER: presets + per-category alert switches. See ui_alertfilter.h.
-    SENSE_WIFI       = 46  // the WiFi picker shown when HUMAN SENSING opens. See ui_sense_wifi.h.
+    SENSE_WIFI       = 46, // the WiFi picker shown when HUMAN SENSING opens. See ui_sense_wifi.h.
+    RAW_SNIFF        = 47  // raw WiFi packet capture and hex/text viewer. See ui_rawsniff.h.
 };
 
 enum class ButtonId : uint8_t {

@@ -2,9 +2,10 @@
 //
 // The board finds nearby networks, you pick yours and type the password on
 // the board, and it downloads the latest release for its own build straight
-// from squachwatch.com. No computer, no browser, so it works for anybody --
-// iPhone owners included. Everything that makes the install itself safe is in
-// OtaCore (ota_core.h); this file only gets the bytes there.
+// from desl8.github.io/Wardriver/ (this fork's GitHub Pages site). No
+// computer, no browser, so it works for anybody -- iPhone owners included.
+// Everything that makes the install itself safe is in OtaCore (ota_core.h);
+// this file only gets the bytes there.
 //
 // WHAT AN UPDATE COSTS NOW. Nothing that cannot be given back. Until v1.10.2
 // the download came over TLS, whose handshake wants 40 KB or more of
@@ -22,7 +23,7 @@
 // local server: PLATFORMIO_BUILD_FLAGS='-DOTA_WIFI_BASE=\"http://192.168.4.42:8767/\"'.
 // Plain http is accepted there and nowhere else by default.
 // -DOTA_TEST_NO_DNS makes every name lookup "fail", to prove the fallback to
-// squachwatch.com's fixed addresses (see connectSite() in ota_wifi.cpp).
+// GitHub Pages' fixed addresses (see connectSite() in ota_wifi.cpp).
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
