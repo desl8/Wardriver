@@ -16,6 +16,7 @@ namespace Settings {
 
 static Preferences s_prefs;
 static uint8_t     s_palette    = 0;
+static uint8_t     s_style      = 0;
 static Background  s_background = Background::DIGITAL;
 static bool        s_inverted   = false;
 static bool        s_rgbSwapped = false;
@@ -634,6 +635,8 @@ void load() {
     s_hunt       = s_prefs.getUInt("hunt", 0);
     s_palette    = (uint8_t)s_prefs.getUChar("pal", 0);
     if (s_palette >= Theme::PALETTE_COUNT) s_palette = 0;
+    s_style      = (uint8_t)s_prefs.getUChar("style", 0);
+    if (s_style >= Theme::STYLE_COUNT) s_style = 0;
     // SYNTHWAVE is the default a fresh device comes up on -- it is the
     // scene the boot splash already uses, so first power-on flows from
     // the splash into the same sunset instead of switching to something
@@ -871,9 +874,11 @@ void load() {
     }
 
     Theme::applyPalette(s_palette);
+    Theme::applyStyle(s_style);
 }
 
 uint8_t paletteIndex() { return s_palette; }
+uint8_t styleIndex() { return s_style; }
 
 // Which Settings groups are folded to their strip (ui_settings.cpp), one bit
 // per RowGroupId; and the defaults the dots there compare against, which
@@ -899,6 +904,14 @@ void setPalette(uint8_t idx) {
     s_palette = idx;
     s_prefs.putUChar("pal", s_palette);
     Theme::applyPalette(s_palette);
+}
+
+void setStyle(uint8_t idx) {
+    if (idx >= Theme::STYLE_COUNT) idx = 0;
+    if (idx == s_style) return;
+    s_style = idx;
+    s_prefs.putUChar("style", s_style);
+    Theme::applyStyle(s_style);
 }
 
 // ALLEY CAT mode (src/alley/alley_mode.cpp): while she is the pet, her alley

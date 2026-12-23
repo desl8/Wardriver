@@ -107,6 +107,130 @@ void applyPalette(uint8_t idx) {
     AMBER = p.amber; RED = p.red;
 }
 
+// ---- UI STYLE LIBRARY ------------------------------------------------------
+// Shape, padding and decoration, separate from the colour palette. Shared
+// chrome (rows, buttons, pinned BACK, scrollbar, toast) asks styleBox() so
+// one pick reaches every screen.
+const char* const kStyleNames[STYLE_COUNT] = {
+    "CLASSIC", "SOFT", "PILL", "MINIMAL", "PIXEL", "ORNATE"
+};
+static uint8_t s_style = 0;
+
+void applyStyle(uint8_t idx) {
+    if (idx >= STYLE_COUNT) idx = 0;
+    s_style = idx;
+}
+uint8_t styleIndex() { return s_style; }
+
+int rowPadX() {
+    switch ((UiStyle)s_style) {
+        case UiStyle::SOFT:    return 11;
+        case UiStyle::PILL:    return 14;
+        case UiStyle::MINIMAL: return 10;
+        case UiStyle::PIXEL:   return 11;
+        case UiStyle::ORNATE:  return 13;
+        default:               return 8;
+    }
+}
+
+// One 3x3 diamond ornament, clipped to the box it belongs to.
+static void styleDiamond(TFT_eSPI& t, int x, int y, uint16_t c)
+{
+    t.drawPixel(x, y - 1, c);
+    t.drawPixel(x - 1, y, c);
+    t.drawPixel(x, y, c);
+    t.drawPixel(x + 1, y, c);
+    t.drawPixel(x, y + 1, c);
+}
+
+// The one shape routine every styled UI element goes through.
+// CLASSIC is the original square 1-px border. SOFT rounds and adds a top
+// highlight. PILL is fully rounded. MINIMAL drops the outline for a left
+// accent bar and a bottom rule. PIXEL cuts stepped corners and adds a double
+// pixel edge with corner studs. ORNATE uses a rounded double border with
+// diamond ornaments at the corners.
+static void styleBox(TFT_eSPI& t, int x, int y, int w, int h, uint8_t style,
+                     uint16_t fill, uint16_t line, uint16_t accent)
+{
+    if (w <= 0 || h <= 0) return;
+    switch ((UiStyle)style) {
+        case UiStyle::SOFT: {
+            int r = h / 4;
+            if (r > 7) r = 7;
+            if (r < 2) r = 2;
+            if (r * 2 > h - 2) r = (h - 2) / 2;
+            if (r > w / 2 - 1) r = w / 2 - 1;
+            if (r < 1) r = 1;
+            t.fillRoundRect(x, y, w, h, r, fill);
+            t.drawRoundRect(x, y, w, h, r, line);
+            if (w > 2 * r + 4) t.drawFastHLine(x + r, y + 1, w - 2 * r, blend(line, 0xFFFF, 110));
+            break;
+        }
+        case UiStyle::PILL: {
+            int r = h / 2;
+            if (r > w / 2) r = w / 2;
+            t.fillRoundRect(x, y, w, h, r, fill);
+            t.drawRoundRect(x, y, w, h, r, line);
+            if (w > h + 8 && h > 6)
+                t.drawFastHLine(x + r / 2 + 2, y + 2, w - r - 4, accent);
+            break;
+        }
+        case UiStyle::MINIMAL: {
+            t.fillRect(x, y, w, h, fill);
+            const int aw = h >= 18 ? 3 : 2;
+            t.fillRect(x, y, aw, h, accent);
+            t.drawFastHLine(x + aw, y + h - 1, w - aw, line);
+            break;
+        }
+        case UiStyle::PIXEL: {
+            if (w < 8 || h < 8) { t.fillRect(x, y, w, h, fill); t.drawRect(x, y, w, h, line); break; }
+            t.fillRect(x + 2, y, w - 4, h, fill);
+            t.fillRect(x, y + 2, w, h - 4, fill);
+            t.drawFastHLine(x + 2, y, w - 4, line);
+            t.drawFastHLine(x + 2, y + h - 1, w - 4, line);
+            t.drawFastVLine(x, y + 2, h - 4, line);
+            t.drawFastVLine(x + w - 1, y + 2, h - 4, line);
+            t.drawPixel(x + 1, y + 1, line); t.drawPixel(x + w - 2, y + 1, line);
+            t.drawPixel(x + 1, y + h - 2, line); t.drawPixel(x + w - 2, y + h - 2, line);
+            if (w > 10 && h > 10) {
+                t.drawPixel(x + 3, y + 3, accent); t.drawPixel(x + w - 4, y + 3, accent);
+                t.drawPixel(x + 3, y + h - 4, accent); t.drawPixel(x + w - 4, y + h - 4, accent);
+            }
+            break;
+        }
+        case UiStyle::ORNATE: {
+            int r = h / 4;
+            if (r > 6) r = 6;
+            if (r < 2) r = 2;
+            if (r * 2 > h - 4) r = (h - 4) / 2;
+            if (r > w / 2 - 2) r = w / 2 - 2;
+            if (r < 1) r = 1;
+            t.fillRoundRect(x, y, w, h, r, fill);
+            t.drawRoundRect(x, y, w, h, r, line);
+            if (w > 8 && h > 8) {
+                t.drawRoundRect(x + 2, y + 2, w - 4, h - 4, r > 2 ? r - 1 : 1, blend(line, 0xFFFF, 96));
+            }
+            if (w > 14 && h > 14) {
+                styleDiamond(t, x + 5, y + 5, accent);
+                styleDiamond(t, x + w - 6, y + 5, accent);
+                styleDiamond(t, x + 5, y + h - 6, accent);
+                styleDiamond(t, x + w - 6, y + h - 6, accent);
+            }
+            break;
+        }
+        default:  // CLASSIC
+            t.fillRect(x, y, w, h, fill);
+            t.drawRect(x, y, w, h, line);
+            break;
+    }
+}
+
+void drawStylePreview(TFT_eSPI& t, int x, int y, int w, int h,
+                      uint8_t style, uint16_t fill, uint16_t line, uint16_t accent)
+{
+    styleBox(t, x, y, w, h, style, fill, line, accent);
+}
+
 static uint16_t s_overlayDim = 0;
 uint16_t overlayDim() { return s_overlayDim; }
 
@@ -428,7 +552,14 @@ int listHeadingY(TFT_eSPI& t) {
 void drawListHeading(TFT_eSPI& t, const char* text, uint16_t color) {
     t.setTextSize(large() && fontDelta(Settings::FontKind::TEXT) >= 0 ? 2 : 1);
     t.setTextColor(color, BG);
-    t.setCursor(8, listHeadingY(t));
+    const int hy = listHeadingY(t);
+    if (s_style != (uint8_t)UiStyle::CLASSIC) {
+        const int my = hy + t.fontHeight() / 2;
+        if (s_style == (uint8_t)UiStyle::ORNATE) styleDiamond(t, 4, my, CYAN);
+        else if (s_style == (uint8_t)UiStyle::PIXEL) { t.fillRect(3, my - 1, 3, 3, color); t.drawPixel(3, my - 1, BG); t.drawPixel(5, my + 1, BG); }
+        else t.fillRect(3, my - 1, 3, 3, CYAN);
+    }
+    t.setCursor(8, hy);
     t.print(text);
     t.setTextSize(1);
 }
@@ -443,13 +574,21 @@ int dialogBtnH(int base)       { return large() ? base + 8 : base; }
 uint8_t upSize(uint8_t base)   { return large() && fontDelta(Settings::FontKind::TEXT) >= 0 ? base + 1 : base; }
 
 void drawListRowPanel(TFT_eSPI& t, int w, int y, int hgt) {
-    // Four rows of backdrop between tiles, not two, so they read as tiles
-    // on the scene rather than as a ruled list. Inset a row from the top
-    // as well so the text, centred on the row, stays centred on the tile.
-    const int x0 = 3, ww = w - 10, hh = hgt - 4;
+    // CLASSIC keeps four rows of backdrop between tiles and a one-row top
+    // inset. Other styles vary the inset so their shapes have room.
+    int x0 = 3, y0 = y + 1, ww = w - 10, hh = hgt - 4;
+    switch ((UiStyle)s_style) {
+        case UiStyle::SOFT:
+        case UiStyle::PILL:
+        case UiStyle::PIXEL:
+        case UiStyle::ORNATE:
+            x0 = 4; y0 = y + 2; ww = w - 12; hh = hgt - 6; break;
+        case UiStyle::MINIMAL:
+            x0 = 2; y0 = y + 1; ww = w - 8; hh = hgt - 4; break;
+        default: break;
+    }
     if (ww <= 0 || hh <= 0) return;
-    t.fillRect(x0, y + 1, ww, hh, BG);
-    t.drawRect(x0, y + 1, ww, hh, PURPLE);
+    styleBox(t, x0, y0, ww, hh, s_style, BG, PURPLE, CYAN);
 }
 
 static bool s_compact = false;
@@ -464,7 +603,16 @@ int pinnedBackH(int panelW) { return s_compact ? 18 : (panelW >= 400 ? 36 : PINN
 void drawPinnedBack(TFT_eSPI& t, const char* label) {
     const int w = t.width(), h = pinnedBackH(w), y = t.height() - h;
     t.fillRect(0, y, w, h, BG);
-    t.drawFastHLine(0, y, w, PURPLE);
+    int by = y, bh = h;
+    if (s_style == (uint8_t)UiStyle::CLASSIC) {
+        t.drawFastHLine(0, y, w, PURPLE);
+    } else if (s_style == (uint8_t)UiStyle::MINIMAL) {
+        styleBox(t, 0, y, w, h, s_style, BG, PURPLE, CYAN);
+    } else {
+        by = y + 2; bh = h - 4;
+        if (bh < 8) { by = y; bh = h; }
+        styleBox(t, 4, by, w - 8, bh, s_style, BG, PURPLE, CYAN);
+    }
     // The font, not just the size. textfont is sticky state on the sprite and
     // this helper inherits whatever drew last -- and FONT2 renders through
     // setWindow(), which does not apply the viewport datum, so on the 3.5"'s
@@ -473,7 +621,10 @@ void drawPinnedBack(TFT_eSPI& t, const char* label) {
     t.setTextFont(1);
     t.setTextSize(s_compact ? 1 : uiMenuTextSize(t));
     t.setTextColor(CYAN, BG);
-    t.setCursor((w - t.textWidth(label)) / 2, y + (h - t.fontHeight()) / 2);
+    const int tx = (w - t.textWidth(label)) / 2;
+    int ty = y + (h - t.fontHeight()) / 2;
+    if (bh != h) ty = by + (bh - t.fontHeight()) / 2;
+    t.setCursor(tx, ty);
     t.print(label);
 }
 
@@ -795,8 +946,7 @@ void drawButton(TFT_eSPI& t, int x, int y, int w, int h,
 #endif
     uint16_t fill = pressed ? PURPLE : BG;
     uint16_t fg   = pressed ? labelOn(PURPLE) : CYAN;
-    t.fillRect(x, y, w, h, fill);
-    t.drawRect(x, y, w, h, PURPLE);
+    styleBox(t, x, y, w, h, s_style, fill, PURPLE, CYAN);
     // Button labels are short and their boxes grew with the panel, so this is
     // the safest place for the step-up. But not every button is a third of the
     // screen: the phone screen's QWERTY and BACK sit in boxes sized for size-1
@@ -1008,7 +1158,29 @@ void drawScrollbar(TFT_eSPI& t, int x, int y, int h,
     if (scrollOffset < 0) scrollOffset = 0;
     int travel = h - thumbH;
     int thumbY = y + (maxScroll > 0 ? (travel * scrollOffset / maxScroll) : 0);
+#if defined(SQW_SMALL)
     t.fillRect(x - 1, thumbY, 3, thumbH, thumbCol);
+#else
+    switch ((UiStyle)s_style) {
+        case UiStyle::SOFT:
+        case UiStyle::PILL:
+        case UiStyle::ORNATE: {
+            int r = 2;
+            t.fillRoundRect(x - 2, thumbY, 5, thumbH, r, thumbCol);
+            break;
+        }
+        case UiStyle::MINIMAL:
+            t.fillRect(x, thumbY, 2, thumbH, thumbCol);
+            break;
+        case UiStyle::PIXEL:
+            t.fillRect(x - 2, thumbY, 5, thumbH, thumbCol);
+            t.fillRect(x - 1, thumbY + 1, 3, thumbH - 2, BG);
+            break;
+        default:
+            t.fillRect(x - 1, thumbY, 3, thumbH, thumbCol);
+            break;
+    }
+#endif
 }
 
 // The per-type artwork, picked from the Icon Lab (2026-11-28). It lives in its
@@ -4898,9 +5070,9 @@ void drawToast(TFT_eSPI& t, uint32_t now) {
     const int bh = s_toastSub[0] ? (s_large ? 56 : 48) : 34;
     const int bx = (w - bw) / 2, by = (h - bh) / 2;
 
-    t.fillRect(bx, by, bw, bh, BG);
-    t.drawRect(bx, by, bw, bh, s_toastAccent);
-    t.drawRect(bx + 1, by + 1, bw - 2, bh - 2, blend(s_toastAccent, BG, 160));
+    styleBox(t, bx, by, bw, bh, s_style, BG, s_toastAccent, blend(s_toastAccent, BG, 160));
+    if (s_style == (uint8_t)UiStyle::CLASSIC)
+        t.drawRect(bx + 1, by + 1, bw - 2, bh - 2, blend(s_toastAccent, BG, 160));
 
     t.setTextSize(2);
     t.setTextColor(s_toastAccent, BG);

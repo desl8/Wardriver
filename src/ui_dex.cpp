@@ -268,7 +268,7 @@ void uiDexTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool advan
     Theme::drawActiveBackground(t, now, 0, h, eng, advance);
     Theme::restorePalette(saved);
 
-    Theme::drawTitleBar(t, ">> SQUACHY-DEX <<");
+    Theme::drawTitleBar(t, ">> DEVICE COLLECTION <<");
     if (s_card < 0) {
         drawIndex(t, w, h, eng);
         Theme::drawPinnedBack(t, "[ BACK ]");

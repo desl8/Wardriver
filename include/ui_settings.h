@@ -138,6 +138,8 @@ enum class SettingsRow : uint8_t {
     // The THEME LIBRARY page: one row per palette in Theme::kPalettes.
     THEME_0, THEME_1, THEME_2, THEME_3, THEME_4, THEME_5, THEME_6, THEME_7, THEME_8, THEME_9,
     THEME_10, THEME_11, THEME_12, THEME_13,
+    // The UI STYLE section on the THEME LIBRARY page: one row per style.
+    STYLE_0, STYLE_1, STYLE_2, STYLE_3, STYLE_4, STYLE_5,
     BACK,
     COUNT,
     NONE = 255
@@ -168,6 +170,9 @@ enum class SettingsPage : uint8_t { MAIN = 0, APPEARANCE = 1, SYSTEM = 2, DESK =
 // True for the THEME LIBRARY page's rows, and which palette (0-based) one is.
 bool    uiSettingsIsThemeRow(SettingsRow r);
 uint8_t uiSettingsThemeRowIndex(SettingsRow r);
+// True for the UI STYLE section rows, and which style (0-based) one is.
+bool    uiSettingsIsStyleRow(SettingsRow r);
+uint8_t uiSettingsStyleRowIndex(SettingsRow r);
 // Where UP goes from a page: FONTS sits inside APPEARANCE, the rest inside MAIN.
 SettingsPage uiSettingsParentPage();
 void         uiSettingsOpenPage(SettingsPage p);

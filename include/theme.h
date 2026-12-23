@@ -92,6 +92,22 @@ namespace Theme {
     // settings menu changes it.
     void applyPalette(uint8_t idx);
 
+    // ---- UI STYLE LIBRARY (Settings > APPEARANCE > THEME > UI STYLE) ----
+    // A style changes shape, padding and decoration of shared UI elements
+    // (rows, buttons, pinned BACK strip, headings, scrollbar, toast). It is
+    // separate from the colour palette: either can be mixed with any other.
+    enum class UiStyle : uint8_t { CLASSIC = 0, SOFT, PILL, MINIMAL, PIXEL, ORNATE, COUNT };
+    static const uint8_t STYLE_COUNT = 6;
+    extern const char* const kStyleNames[STYLE_COUNT];
+    void applyStyle(uint8_t idx);
+    uint8_t styleIndex();
+    // Horizontal padding inside a list row for the active style.
+    int rowPadX();
+    // Draw one style's box. Exported so the settings preview can show a
+    // style that is not the active one.
+    void drawStylePreview(TFT_eSPI& t, int x, int y, int w, int h,
+                          uint8_t style, uint16_t fill, uint16_t line, uint16_t accent);
+
     // Blends every swappable accent color toward BG by `t` (0..256,
     // same convention as blend() below -- 0 leaves colors alone, 256
     // replaces them entirely with BG). Used to show one of the

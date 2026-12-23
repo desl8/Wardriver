@@ -11790,6 +11790,10 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                         case SettingsRow::THEME_12: case SettingsRow::THEME_13:
                             Settings::setPalette(uiSettingsThemeRowIndex(row));
                             break;
+                        case SettingsRow::STYLE_0: case SettingsRow::STYLE_1: case SettingsRow::STYLE_2:
+                        case SettingsRow::STYLE_3: case SettingsRow::STYLE_4: case SettingsRow::STYLE_5:
+                            Settings::setStyle(uiSettingsStyleRowIndex(row));
+                            break;
                         case SettingsRow::BACKGROUND: Settings::cycleBackground(); break;
                         case SettingsRow::BACKGROUND_LOCK: Settings::toggleBackgroundLocked(); break;
                         case SettingsRow::UPDATE_CHECK:    Settings::toggleUpdateCheck();     break;

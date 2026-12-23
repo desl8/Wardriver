@@ -266,10 +266,11 @@ static const uint8_t APPEARANCE_ROWS_N = sizeof(APPEARANCE_ROWS) / sizeof(APPEAR
 // DESK MODE page's is checked against it just below).
 // It used to be the main one, until that list lost its NICKNAME row and
 // the APPEARANCE page outgrew it.
+static const uint8_t THEME_PAGE_N = Theme::PALETTE_COUNT + Theme::STYLE_COUNT;
 static const uint8_t LIST_MAX_N =
-    (APPEARANCE_ROWS_N > ALL_ROWS_N ? APPEARANCE_ROWS_N : ALL_ROWS_N) > Theme::PALETTE_COUNT
+    (APPEARANCE_ROWS_N > ALL_ROWS_N ? APPEARANCE_ROWS_N : ALL_ROWS_N) > THEME_PAGE_N
         ? (APPEARANCE_ROWS_N > ALL_ROWS_N ? APPEARANCE_ROWS_N : ALL_ROWS_N)
-        : Theme::PALETTE_COUNT;
+        : THEME_PAGE_N;
 static_assert(SYSTEM_ROWS_N <= LIST_MAX_N, "the display list is sized off LIST_MAX_N");
 static_assert(DESK_ROWS_N <= LIST_MAX_N, "the display list is sized off LIST_MAX_N");
 #if defined(TWATCH_S3)
@@ -278,7 +279,7 @@ static_assert(WATCH_ROWS_N <= LIST_MAX_N, "the display list is sized off LIST_MA
 // Kept as a thin shim over s_page so nothing that reads it has to change.
 #define s_appearance (s_page == SettingsPage::APPEARANCE)
 
-enum class RowGroupId : uint8_t { APPEARANCE, BEHAVIOR, SQUACHY, SYSTEM, DESK, SQUAD, WATCH, FONTS, ALERTS, WARDRIVE, JOURNAL, THEMES };
+enum class RowGroupId : uint8_t { APPEARANCE, BEHAVIOR, SQUACHY, SYSTEM, DESK, SQUAD, WATCH, FONTS, ALERTS, WARDRIVE, JOURNAL, THEMES, STYLES };
 
 bool uiSettingsIsThemeRow(SettingsRow r) {
     return (uint8_t)r >= (uint8_t)SettingsRow::THEME_0 && (uint8_t)r <= (uint8_t)SettingsRow::THEME_13;
@@ -287,9 +288,17 @@ uint8_t uiSettingsThemeRowIndex(SettingsRow r) {
     return (uint8_t)((uint8_t)r - (uint8_t)SettingsRow::THEME_0);
 }
 static bool isThemeRow(SettingsRow r) { return uiSettingsIsThemeRow(r); }
+bool uiSettingsIsStyleRow(SettingsRow r) {
+    return (uint8_t)r >= (uint8_t)SettingsRow::STYLE_0 && (uint8_t)r <= (uint8_t)SettingsRow::STYLE_5;
+}
+uint8_t uiSettingsStyleRowIndex(SettingsRow r) {
+    return (uint8_t)((uint8_t)r - (uint8_t)SettingsRow::STYLE_0);
+}
+static bool isStyleRow(SettingsRow r) { return uiSettingsIsStyleRow(r); }
 
 static RowGroupId groupFor(SettingsRow r) {
     if (isThemeRow(r)) return RowGroupId::THEMES;
+    if (isStyleRow(r)) return RowGroupId::STYLES;
     // Appearance sits with the Squachy rows because that is where it was asked
     // for and where a thumb opening this screen will not hit it by accident.
     // It lives in SYSTEM now, so the main list has a single SYSTEM header.
@@ -429,6 +438,7 @@ static const char* groupName(RowGroupId g) {
         case RowGroupId::WARDRIVE:   return "WARDRIVE";
         case RowGroupId::JOURNAL:    return "FIELD JOURNAL";
         case RowGroupId::THEMES:     return "THEME LIBRARY";
+        case RowGroupId::STYLES:     return "UI STYLE";
 #if defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO)
         case RowGroupId::WATCH:      return "LORA";    // the T-Deck has the watch's LoRa rows and nothing else of the watch's
 #else
@@ -482,6 +492,8 @@ static uint8_t buildDisplayList(DisplayItem* out) {
     else if (s_page == SettingsPage::THEMES) {
         for (uint8_t i = 0; i < Theme::PALETTE_COUNT; i++)
             rows[n++] = (SettingsRow)((uint8_t)SettingsRow::THEME_0 + i);
+        for (uint8_t i = 0; i < Theme::STYLE_COUNT; i++)
+            rows[n++] = (SettingsRow)((uint8_t)SettingsRow::STYLE_0 + i);
         srcN = 0;
     }
 #if defined(CYD_GPS) || defined(TWATCH_S3)
@@ -1185,19 +1197,15 @@ static void drawHeader(TFT_eSPI& t, int w, int y, int hgt, RowGroupId g) {
 // right inset clears the scrollbar at w-4, which draws later and would
 // otherwise sit on top of the border.
 static void rowPanel(TFT_eSPI& t, int w, int y, int hgt) {
-    // The same tile Theme::drawListRowPanel draws: four rows of backdrop
-    // between neighbours, inset a row from the top so the text stays centred.
-    const int x0 = 3, ww = w - 10, hh = hgt - 4;
-    if (ww <= 0 || hh <= 0) return;
-    t.fillRect(x0, y + 1, ww, hh, Theme::BG);
-    t.drawRect(x0, y + 1, ww, hh, Theme::PURPLE);
+    Theme::drawListRowPanel(t, w, y, hgt);
 }
 static void drawTwoLineRow(TFT_eSPI& t, int w, int y, int hgt, const char* label,
                            const char* value, uint16_t labelColor, bool cycles) {
     rowPanel(t, w, y, hgt);
+    const int pad = Theme::rowPadX();
     Theme::bodyFontOn(t);
     t.setTextColor(labelColor, Theme::BG);
-    t.setCursor(8, y + 2);
+    t.setCursor(pad, y + 2);
     t.print(label);
     const int lineY = y + 2 + t.fontHeight() + 1;
     Theme::bodyFontOff(t);
@@ -1210,7 +1218,7 @@ static void drawTwoLineRow(TFT_eSPI& t, int w, int y, int hgt, const char* label
     Theme::menuFontSized(t, vs);
     while (vs > 2 && value && t.textWidth(value) > w - 18 - 8 - 2 * (t.textWidth(">") + 4)) Theme::menuFontSized(t, --vs);
     const int chev = t.textWidth(">");
-    const int lo = 8 + chev + 4;
+    const int lo = pad + chev + 4;
     const int hi = w - 18 - chev - 4;
     const int vw = value ? t.textWidth(value) : 0;
     // Centred between the arrows rather than in the row, so the longest name
@@ -1223,7 +1231,7 @@ static void drawTwoLineRow(TFT_eSPI& t, int w, int y, int hgt, const char* label
         t.print(value);
     }
     t.setTextColor(Theme::PURPLE, Theme::BG);
-    if (cycles) { t.setCursor(8, lineY); t.print("<"); }
+    if (cycles) { t.setCursor(pad, lineY); t.print("<"); }
     t.setCursor(w - 18 - chev, lineY);
     t.print(">");
 
@@ -1242,11 +1250,12 @@ static void drawRow(TFT_eSPI& t, int w, int y, int hgt, const char* label,
     // font: about as wide a letter as size 1, so every row still fits, and
     // half again as tall. FONTS > MENUS moves both; a row the bigger size
     // would run off the screen steps back down, label and value together.
+    const int pad = Theme::rowPadX();
     Theme::menuFontOn(t, compact);
-    while (t.textWidth(label) + (value ? t.textWidth(value) + 8 : 0) > w - 8 - 18
+    while (t.textWidth(label) + (value ? t.textWidth(value) + 8 : 0) > w - pad - 18
            && Theme::menuFontSmaller(t)) {}
     t.setTextColor(danger ? Theme::RED : labelColor, Theme::BG);
-    t.setCursor(8, y + (hgt - t.fontHeight()) / 2);
+    t.setCursor(pad, y + (hgt - t.fontHeight()) / 2);
     t.print(label);
     if (value) {
         t.setTextColor(Theme::WHITE, Theme::BG);
@@ -1270,10 +1279,11 @@ static void drawThemeRow(TFT_eSPI& t, int w, int y, int hgt, const char* label,
     const int sw = (hgt >= 24) ? 10 : 8;
     const int gap = 3;
     const int swX = w - 18 - (4 * sw + 3 * gap);
+    const int pad = Theme::rowPadX();
     Theme::menuFontOn(t, compact);
-    while (t.textWidth(label) > swX - 14 && Theme::menuFontSmaller(t)) {}
+    while (t.textWidth(label) > swX - pad - 2 && Theme::menuFontSmaller(t)) {}
     t.setTextColor(active ? Theme::WHITE : labelColor, Theme::BG);
-    t.setCursor(12, y + (hgt - t.fontHeight()) / 2);
+    t.setCursor(pad + (pad > 8 ? -4 : 4), y + (hgt - t.fontHeight()) / 2);
     t.print(label);
     t.setTextFont(1);
     const Theme::Palette& p = Theme::kPalettes[idx];
@@ -1284,6 +1294,29 @@ static void drawThemeRow(TFT_eSPI& t, int w, int y, int hgt, const char* label,
         t.fillRect(sx, sy, sw, sw, sc[i]);
         t.drawRect(sx, sy, sw, sw, Theme::WHITE);
     }
+}
+
+// A UI STYLE row: the style name and a live sample of its shape, so the
+// rounded, pill, minimal, pixel or ornate edge is visible before picking it.
+static void drawStyleRow(TFT_eSPI& t, int w, int y, int hgt, const char* label,
+                         uint8_t idx, bool active, uint16_t labelColor, bool compact) {
+    rowPanel(t, w, y, hgt);
+    if (active) t.fillRect(5, y + 4, 3, hgt - 8, Theme::CYAN);
+    int sw = 34;
+    if (sw > w / 3) sw = w / 3;
+    int sh = (hgt >= 24) ? 14 : 12;
+    if (sh > hgt - 10) sh = hgt - 10;
+    if (sh < 6) sh = 6;
+    const int sx = w - 18 - sw - 4;
+    const int sy = y + (hgt - sh) / 2;
+    const int pad = Theme::rowPadX();
+    Theme::menuFontOn(t, compact);
+    while (t.textWidth(label) > sx - pad - 4 && Theme::menuFontSmaller(t)) {}
+    t.setTextColor(active ? Theme::WHITE : labelColor, Theme::BG);
+    t.setCursor(pad + (pad > 8 ? -4 : 2), y + (hgt - t.fontHeight()) / 2);
+    t.print(label);
+    t.setTextFont(1);
+    Theme::drawStylePreview(t, sx, sy, sw, sh, idx, Theme::BG, Theme::PURPLE, Theme::CYAN);
 }
 
 // ---- the stepper rows ---------------------------------------------------------
@@ -1711,7 +1744,7 @@ static void rowContent(SettingsRow r, const DetectionEngine& eng, char* valBuf, 
             break;
         }
         case SettingsRow::DEX: {
-            label = "SQUACHY-DEX";
+            label = "DEVICE COLLECTION";
             static char dexVal[12];
             snprintf(dexVal, sizeof dexVal, "%u/%u >", (unsigned)s_dexCaught, (unsigned)Dex::ENTRIES);
             value = dexVal;
@@ -1757,6 +1790,11 @@ static void rowContent(SettingsRow r, const DetectionEngine& eng, char* valBuf, 
         default:
             if (isThemeRow(r)) {
                 label = Theme::kPalettes[uiSettingsThemeRowIndex(r)].name;
+                value = nullptr;
+                break;
+            }
+            if (isStyleRow(r)) {
+                label = Theme::kStyleNames[uiSettingsStyleRowIndex(r)];
                 value = nullptr;
                 break;
             }
@@ -1858,6 +1896,10 @@ if (!Theme::stillBackdrop(t)) switch (Settings::background()) {
             } else if (isThemeRow(items[idx].row)) {
                 const uint8_t ti = uiSettingsThemeRowIndex(items[idx].row);
                 drawThemeRow(t, lw, y, itemH, label, ti, ti == Settings::paletteIndex(),
+                             groupColor(items[idx].group), h > w);
+            } else if (isStyleRow(items[idx].row)) {
+                const uint8_t si = uiSettingsStyleRowIndex(items[idx].row);
+                drawStyleRow(t, lw, y, itemH, label, si, si == Settings::styleIndex(),
                              groupColor(items[idx].group), h > w);
             } else if (isStepperRow(items[idx].row)) {
                 drawStepperRow(t, lw, y, itemH, label, value, groupColor(items[idx].group), h > w);
