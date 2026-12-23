@@ -63,6 +63,7 @@ namespace Settings {
 
     uint8_t    paletteIndex();
     void       cyclePalette();       // advances+wraps, persists, applies to Theme
+    void       setPalette(uint8_t idx);  // picks a theme from the library, persists and applies
     // The Settings screen's folded groups (one bit per group), and the board
     // defaults its changed-dots compare against.
     uint16_t   foldMask();

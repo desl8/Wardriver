@@ -13,6 +13,13 @@
 // Chosen once per boot in uiBootInit().
 static int s_catIndex = 0;
 static int s_msgIndex = 0;
+static bool s_seeded = false;
+static char s_footer[64] = "";
+
+void uiBootSetFooter(const char* text) {
+    if (!text) text = "";
+    snprintf(s_footer, sizeof(s_footer), "%s", text);
+}
 
 // True if hay contains needle, ignoring ASCII case.
 static bool containsNoCase(const char* hay, const char* needle) {
@@ -28,6 +35,8 @@ static bool containsNoCase(const char* hay, const char* needle) {
 }
 
 void uiBootInit(TFT_eSPI& t) {
+    if (!s_seeded) {
+    s_seeded = true;
     s_msgIndex = (BOOT_MESSAGE_COUNT > 0) ? (int)random(0, BOOT_MESSAGE_COUNT) : 0;
     // A message can force its own cat (see BOOT_CAT_RULES in boot_messages.h).
     s_catIndex = -1;
@@ -42,6 +51,7 @@ void uiBootInit(TFT_eSPI& t) {
     }
     if (s_catIndex < 0)
         s_catIndex = (CAT_SPRITE_COUNT > 0) ? (int)random(0, CAT_SPRITE_COUNT) : 0;
+    }
     t.fillRect(0, 0, t.width(), t.height(), 0x0000);
 }
 
@@ -152,6 +162,20 @@ void uiBootTick(TFT_eSPI& t, uint32_t now) {
         const int mw = t.textWidth(msgLines[i]);
         t.setCursor((w - mw) / 2, my0 + i * msgLineH);
         t.print(msgLines[i]);
+    }
+
+    // Optional status line at the very bottom of the screen.
+    if (s_footer[0]) {
+        t.setTextSize(1);
+        t.setTextColor(0xC618);
+        char fLines[2][64];
+        const int fN = wrapBootMessage(t, s_footer, fLines);
+        const int fy0 = h - fN * msgLineH - 2;
+        for (int i = 0; i < fN; i++) {
+            const int fw = t.textWidth(fLines[i]);
+            t.setCursor((w - fw) / 2, fy0 + i * msgLineH);
+            t.print(fLines[i]);
+        }
     }
 }
 

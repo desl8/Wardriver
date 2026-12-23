@@ -135,6 +135,9 @@ enum class SettingsRow : uint8_t {
     FREE_ROLL,       // READY, or how long until the next: selecting it rolls
     JOURNAL_0, JOURNAL_1, JOURNAL_2, JOURNAL_3, JOURNAL_4, JOURNAL_5, JOURNAL_6, JOURNAL_7, JOURNAL_8,
     JOURNAL_9,
+    // The THEME LIBRARY page: one row per palette in Theme::kPalettes.
+    THEME_0, THEME_1, THEME_2, THEME_3, THEME_4, THEME_5, THEME_6, THEME_7, THEME_8, THEME_9,
+    THEME_10, THEME_11, THEME_12, THEME_13,
     BACK,
     COUNT,
     NONE = 255
@@ -160,7 +163,11 @@ void    uiSettingsBarHeld(uint8_t part);
 // Each page keeps its OWN scroll position, so leaving a page and coming back
 // puts you where you were instead of at the top -- the list is long enough
 // that losing your place was the most-felt annoyance on this screen.
-enum class SettingsPage : uint8_t { MAIN = 0, APPEARANCE = 1, SYSTEM = 2, DESK = 3, WATCH = 4, FONTS = 5, ALERT_CARD = 6, WARDRIVE = 7, JOURNAL = 8 };
+enum class SettingsPage : uint8_t { MAIN = 0, APPEARANCE = 1, SYSTEM = 2, DESK = 3, WATCH = 4, FONTS = 5, ALERT_CARD = 6, WARDRIVE = 7, JOURNAL = 8, THEMES = 9 };
+
+// True for the THEME LIBRARY page's rows, and which palette (0-based) one is.
+bool    uiSettingsIsThemeRow(SettingsRow r);
+uint8_t uiSettingsThemeRowIndex(SettingsRow r);
 // Where UP goes from a page: FONTS sits inside APPEARANCE, the rest inside MAIN.
 SettingsPage uiSettingsParentPage();
 void         uiSettingsOpenPage(SettingsPage p);

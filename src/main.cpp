@@ -4073,6 +4073,7 @@ static void enterBoot() {
     state = AppState::BOOT;
     bootStart = millis();
     transitionStart = bootStart;
+    uiBootSetFooter("");
     uiBootInit(*canvas);
 #if defined(CYD35)
     clearSharedFrameBuffer();
@@ -7062,13 +7063,9 @@ void setup() {
         // The frame does not exist yet on the 3.5", so that board checks
         // without the message rather than with a garbled one.
         if (panelTextOk()) {
-            PANEL.fillRect(0, 0, tft.width(), tft.height(), Theme::BG);
-            PANEL.setTextSize(1);
-            PANEL.setTextWrap(false);
-            PANEL.setTextColor(Theme::CYAN, Theme::BG);
-            const char* m = "CHECKING FOR UPDATES...";
-            PANEL.setCursor((tft.width() - PANEL.textWidth(m)) / 2, tft.height() / 2 - 4);
-            PANEL.print(m);
+            uiBootInit(PANEL);
+            uiBootSetFooter("CHECKING FOR UPDATES...");
+            uiBootTick(PANEL, millis());
             panelShow();
         }
         OtaWifi::bootCheck(9000);
@@ -7381,12 +7378,12 @@ void setup() {
     // make touch too inaccurate to reliably re-tap a "recalibrate"
     // button, so this needs no precision at all — just a hold anywhere
     // during the window right after boot.
-    PANEL.fillRect(0, 0, tft.width(), tft.height(), Theme::BG);
-    PANEL.setTextColor(Theme::AMBER, Theme::BG);
-    PANEL.setTextSize(1);
-    PANEL.setCursor(4, 4);
-    PANEL.print("Hold anywhere now to reset touch calibration...");
-    panelShow();
+    if (panelTextOk()) {
+        uiBootInit(PANEL);
+        uiBootSetFooter("Hold anywhere now to reset touch calibration...");
+        uiBootTick(PANEL, millis());
+        panelShow();
+    }
     {
         uint32_t holdStart = 0;
         uint32_t windowStart = millis();
@@ -11785,7 +11782,14 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                             engine.clearHunt();
                             Theme::showToast("HUNT STOPPED", nullptr, Theme::CYAN);
                             break;
-                        case SettingsRow::THEME:      Settings::cyclePalette(); break;
+                        case SettingsRow::THEME:      uiSettingsOpenPage(SettingsPage::THEMES); break;
+                        case SettingsRow::THEME_0: case SettingsRow::THEME_1: case SettingsRow::THEME_2:
+                        case SettingsRow::THEME_3: case SettingsRow::THEME_4: case SettingsRow::THEME_5:
+                        case SettingsRow::THEME_6: case SettingsRow::THEME_7: case SettingsRow::THEME_8:
+                        case SettingsRow::THEME_9: case SettingsRow::THEME_10: case SettingsRow::THEME_11:
+                        case SettingsRow::THEME_12: case SettingsRow::THEME_13:
+                            Settings::setPalette(uiSettingsThemeRowIndex(row));
+                            break;
                         case SettingsRow::BACKGROUND: Settings::cycleBackground(); break;
                         case SettingsRow::BACKGROUND_LOCK: Settings::toggleBackgroundLocked(); break;
                         case SettingsRow::UPDATE_CHECK:    Settings::toggleUpdateCheck();     break;

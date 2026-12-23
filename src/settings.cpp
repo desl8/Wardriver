@@ -893,6 +893,14 @@ void cyclePalette() {
     Theme::applyPalette(s_palette);
 }
 
+void setPalette(uint8_t idx) {
+    if (idx >= Theme::PALETTE_COUNT) idx = 0;
+    if (idx == s_palette) return;
+    s_palette = idx;
+    s_prefs.putUChar("pal", s_palette);
+    Theme::applyPalette(s_palette);
+}
+
 // ALLEY CAT mode (src/alley/alley_mode.cpp): while she is the pet, her alley
 // is the background, on every screen, and the edge taps leave it alone.
 static bool (*s_alleyMode)() = nullptr;
