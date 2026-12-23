@@ -110,11 +110,8 @@ static const SettingsRow ALL_ROWS[] = {
 #if defined(CARDPUTER_ADV)
     SettingsRow::EXT_SCREEN,
 #endif
-    // APPEARANCE opens the display page -- see APPEARANCE_ROWS. It sat at the
-    // very top of this list, which put it under the first thumb that opened
-    // the screen and got pressed by accident. Down here with SQUACHMESH it is
-    // beside the other row that opens a page rather than changing a value.
-    SettingsRow::APPEARANCE,
+    // APPEARANCE moved down into the SYSTEM group, so there is only one
+    // SYSTEM header instead of one above and one below the MESH rows.
 #if SQUACH_MESH
     // One row, not two: NAME moved inside the SquachMesh menu, which is a
     // row back on a list carrying twenty-five with three colliding in
@@ -134,6 +131,9 @@ static const SettingsRow ALL_ROWS[] = {
 #if !defined(STICKS3)   // a fob that keeps no log has nothing to lock, and a PIN on two buttons is misery
     SettingsRow::SECURITY,
 #endif
+    // APPEARANCE opens the display page -- see APPEARANCE_ROWS. It sits in
+    // the SYSTEM group with POWER SAVER, SECURITY and SYSTEM.
+    SettingsRow::APPEARANCE,
     // CALIBRATE, CHECK COLORS, DIAGNOSTICS and RESET STATS moved behind the
     // SYSTEM row -- see SYSTEM_ROWS. They are the four you touch once a year,
     // and they were sitting below everything you actually adjust.
@@ -292,11 +292,8 @@ static RowGroupId groupFor(SettingsRow r) {
     if (isThemeRow(r)) return RowGroupId::THEMES;
     // Appearance sits with the Squachy rows because that is where it was asked
     // for and where a thumb opening this screen will not hit it by accident.
-    // Boring mode filters every OTHER row in that group, though, and a lone
-    // "APPEARANCE" under a SQUACHY heading in a mode with no Squachy reads as
-    // a leftover. It goes to SYSTEM there -- still reachable, which is the
-    // part that matters, since the display rows live behind it.
-    if (r == SettingsRow::APPEARANCE && Settings::boringMode()) return RowGroupId::SYSTEM;
+    // It lives in SYSTEM now, so the main list has a single SYSTEM header.
+    if (r == SettingsRow::APPEARANCE) return RowGroupId::SYSTEM;
 #if defined(CYD_GPS)
     // Under its neighbor's heading: a CYD has no WATCH heading.
     if (r == SettingsRow::WARDRIVE_PAGE) return groupFor(SettingsRow::POWER_SAVER);
@@ -406,7 +403,6 @@ static RowGroupId groupFor(SettingsRow r) {
 #endif
             return RowGroupId::BEHAVIOR;
         case SettingsRow::SQUACHY_NAME:
-        case SettingsRow::APPEARANCE:
         case SettingsRow::SQUACHMESH:
         case SettingsRow::REPLAY_INTRO:
         case SettingsRow::VIEW_DIARY:
