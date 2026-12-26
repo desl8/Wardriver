@@ -7,6 +7,7 @@ and esptool. Use the same script for every helper board.
     python tools/flash_companion.py                    asks for board and port
     python tools/flash_companion.py -e esp32dev -p COM5
     python tools/flash_companion.py -e heltec -p COM5
+    python tools/flash_companion.py -e lolin_s3 -p COM5
     python tools/flash_companion.py -e esp32dev --build   run pio run first
     python tools/flash_companion.py --list-ports
     python tools/flash_companion.py --dry-run
@@ -30,7 +31,15 @@ import flash as base  # noqa: E402  (find_esptool, ports, probing)
 # env -> (label, chip, bootloader offset)
 BOARDS = [
     ("esp32dev", "Plain ESP32 DevKit (most ESP32 boards)", "esp32", 0x1000),
-    ("heltec", "Heltec WiFi LoRa 32 V2 (ESP32 + 128x64 OLED)", "esp32", 0x1000),
+    ("heltec", "Heltec WiFi LoRa 32 V3 (ESP32-S3 + 128x64 OLED)", "esp32s3", 0x0),
+    ("lolin_s2_mini", "LOLIN S2 Mini (ESP32-S2, 4MB flash)", "esp32s2", 0x1000),
+    ("lolin_s2_pico", "LOLIN S2 Pico (ESP32-S2, 4MB flash)", "esp32s2", 0x1000),
+    ("lolin_s3", "LOLIN S3 (ESP32-S3, 16MB flash)", "esp32s3", 0x0),
+    ("lolin_s3_mini", "LOLIN S3 Mini (ESP32-S3, 4MB flash)", "esp32s3", 0x0),
+    ("lolin_c3_mini", "LOLIN C3 Mini (ESP32-C3, 4MB flash)", "esp32c3", 0x0),
+    ("esp32-s2-saola-1", "ESP32-S2-Saola-1 (ESP32-S2, 4MB flash)", "esp32s2", 0x1000),
+    ("esp32-s3-devkitc-1", "ESP32-S3-DevKitC-1 (ESP32-S3, 8MB flash)", "esp32s3", 0x0),
+    ("esp32-c3-devkitm-1", "ESP32-C3-DevKitM-1 (ESP32-C3, 4MB flash)", "esp32c3", 0x0),
 ]
 BOARD_MAP = {env: (label, chip, off) for env, label, chip, off in BOARDS}
 
@@ -97,7 +106,7 @@ def main():
         epilog=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("-e", "--env", help="companion build: esp32dev or heltec (default: ask)")
+    parser.add_argument("-e", "--env", help="companion build: esp32dev, heltec, lolin_s2_mini, ... (default: ask)")
     parser.add_argument("-p", "--port", help="serial port, e.g. COM5 or /dev/ttyUSB0 (default: find it)")
     parser.add_argument("--build", action="store_true", help="run pio run -d companion -e <env> before flashing")
     parser.add_argument("--baud", type=int, default=460800, help="flash speed in baud (default: %(default)s)")
@@ -127,13 +136,14 @@ def main():
     env = args.env
     if env:
         if env not in BOARD_MAP:
-            base.die("Unknown companion build '%s'. Use esp32dev or heltec." % env)
+            base.die("Unknown companion build '%s'. Use one of: %s."
+                     % (env, ", ".join(e for e, _, _, _ in BOARDS)))
     else:
         if not interactive:
-            base.die("No build given. Use -e esp32dev or -e heltec.")
+            base.die("No build given. Use -e <build> (for example esp32dev or heltec).")
         print("Companion builds:")
         for i, (e, label, _, _) in enumerate(BOARDS):
-            print("  %d) %-10s %s" % (i + 1, e, label))
+            print("  %d) %-20s %s" % (i + 1, e, label))
         env = BOARDS[base.ask_choice("Pick a build", len(BOARDS), None)][0]
 
     if args.build:
@@ -182,7 +192,7 @@ def main():
             "esptool failed (exit %d).\n"
             "  - Close any serial monitor using the port.\n"
             "  - If the board does not answer, hold BOOT while you plug it in, then try again.\n"
-            "  - On a Heltec board, check that it is the WiFi LoRa 32 V2 (the OLED pins 4/15/16)."
+            "  - On a Heltec board, check that it is the WiFi LoRa 32 V3 (ESP32-S3; the OLED pins are 17/18/21)."
             % r.returncode
         )
     print("\nDone. Companion firmware %s is on %s." % (env, port))

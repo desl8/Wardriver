@@ -1,5 +1,5 @@
 // SquachWatch companion firmware -- a tiny 128x64 SSD1306 text display.
-// Used on the Heltec WiFi LoRa 32 V2 (COMPANION_OLED); plain ESP32 boards
+// Used on the Heltec WiFi LoRa 32 V3 (COMPANION_OLED); plain ESP32 boards
 // without an OLED simply skip it. I2C only, no external library.
 #pragma once
 #include <Arduino.h>

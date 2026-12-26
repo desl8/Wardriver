@@ -254,3 +254,60 @@ bool uiSenseWifiOpen(int row) {
     if (row < 0 || row >= s_n) return false;
     return s_ent[row].open;
 }
+
+// ---- the mode chooser: STANDARD or COMPANION, before the WiFi picker --------
+// STANDARD is one board and its own radio, with a router. COMPANION is the
+// helper boards' heat map, which needs no WiFi network.
+namespace {
+struct ModeGeom { int x[2], y, w[2], h, backX, backY, backW; };
+ModeGeom modeGeom(TFT_eSPI& t) {
+    ModeGeom g;
+    g.h = Theme::dialogBtnH(28);
+    const int gap = 8;
+    int bw = (t.width() - 16 - gap) / 2;
+    if (bw > 150) bw = 150;
+    const int span = 2 * bw + gap;
+    g.x[0] = (t.width() - span) / 2; g.w[0] = bw;
+    g.x[1] = g.x[0] + bw + gap;      g.w[1] = bw;
+    g.y = t.height() / 2 - g.h / 2;
+    g.backW = bw;
+    g.backX = (t.width() - bw) / 2;
+    g.backY = t.height() - 6 - g.h;
+    return g;
+}
+}  // namespace
+
+void uiSenseModeInit(TFT_eSPI& t) {
+    t.fillRect(0, 0, t.width(), t.height(), Theme::BG);
+}
+
+void uiSenseModeTick(TFT_eSPI& t, uint32_t now) {
+    const ModeGeom g = modeGeom(t);
+    const int W = t.width(), H = t.height();
+    t.fillRect(0, 0, W, H, Theme::BG);
+    Theme::drawTitleBar(t, ">> HUMAN SENSING <<");
+    Theme::bodyFontOn(t);
+    t.setTextWrap(false);
+    t.setTextDatum(MC_DATUM);
+    t.setTextColor(Theme::CYAN, Theme::BG);
+    t.drawString("CHOOSE MODE", W / 2, g.y - 26);
+    if (H >= 200) {
+        t.setTextColor(Theme::WHITE, Theme::BG);
+        t.drawString("STANDARD: PAIR WITH A WIFI NETWORK AND USE THIS BOARD'S ANTENNA", W / 2, g.y + g.h + 18);
+        t.drawString("COMPANION: USE HELPER BOARDS TO CREATE A HEATMAP", W / 2, g.y + g.h + 32);
+    }
+    t.setTextDatum(TL_DATUM);
+    Theme::bodyFontOff(t);
+    Theme::drawWin95Button(t, g.x[0], g.y, g.w[0], g.h, "STANDARD", false);
+    Theme::drawWin95Button(t, g.x[1], g.y, g.w[1], g.h, "COMPANION", false);
+    Theme::drawWin95Button(t, g.backX, g.backY, g.backW, g.h, "BACK", false);
+    Theme::drawToast(t, now);
+}
+
+SenseModeHit uiSenseModeHit(TFT_eSPI& t, int x, int y) {
+    const ModeGeom g = modeGeom(t);
+    if (in(x, y, g.x[0], g.y, g.w[0], g.h)) return SenseModeHit::STANDARD;
+    if (in(x, y, g.x[1], g.y, g.w[1], g.h)) return SenseModeHit::COMPANION;
+    if (in(x, y, g.backX, g.backY, g.backW, g.h)) return SenseModeHit::BACK;
+    return SenseModeHit::NONE;
+}

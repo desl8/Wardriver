@@ -384,7 +384,7 @@ $(OBJ_DIR)/gen/ui_settings.cpp: $(SRC)/ui_settings.cpp tools/fw_patch.py Makefil
 	@mkdir -p $(dir $@)
 	@$(FW_PATCH) $< $@ \
 	  '#if SQUACH_LORA && (defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO))' '#if SQUACH_LORA   // CM0: the T-Deck'"'"'s LoRa rows (see Makefile)' \
-	  '3:#if defined(SENSE_CYD_APP)' '#if 1   // CM0: the HUMAN SENSING row (see Makefile, GEN_INC)'
+	  '#if defined(SENSE_CYD_APP) && defined(SENSE_SETTINGS_ROW)' '#if 1   // CM0: the HUMAN SENSING row (see Makefile, GEN_INC)'
 #
 # ui_clear.cpp: the LORA pill on the home screen. Upstream's T-Deck puts it
 # top centre and drops the counter tiles under it; here (user, 2026-11-25) the

@@ -1,23 +1,50 @@
 # companion/ -- HUMAN SENSING companion firmware
 
 A small helper firmware for **COMPANION MODE** in HUMAN SENSING. Flash it on
-plain ESP32 boards or Heltec WiFi LoRa 32 V2 boards (the OLED shows the
-numbers; the LoRa radio is not used). Each helper scores movement in its WiFi
-channel state with the same CSI motion engine as the main firmware, and
-broadcasts a one-line report. The board in companion mode collects the
-reports and draws a live heat map on a rough layout you draw on its screen.
+plain ESP32 boards, Heltec WiFi LoRa 32 V3 boards (ESP32-S3; the OLED shows
+the numbers; the LoRa radio is not used), or common ESP32-S2 / ESP32-S3 /
+ESP32-C3 boards. Each helper scores movement in its WiFi channel state with
+the same CSI motion engine as the main firmware, and broadcasts a one-line
+report. The board in companion mode collects the reports and draws a live
+heat map on a rough layout you draw on its screen.
 
 ## Build and flash
 
 ```sh
 pio run -e esp32dev            # plain ESP32 (ESP32 DevKit and most clones)
 pio run -e esp32dev -t upload
-pio run -e heltec              # Heltec WiFi LoRa 32 V2 + OLED
+pio run -e heltec              # Heltec WiFi LoRa 32 V3 (ESP32-S3) + OLED
 pio run -e heltec -t upload
 ```
 
-The build uses the `espressif32` platform at 6.5.0 and needs no extra
+Or flash any helper with the script, which builds on request:
+
+```sh
+python tools/flash_companion.py -e lolin_s3 -p COM5 --build
+```
+
+### Companion builds
+
+| Env | Board | Chip | Flash | Notes |
+|---|---|---|---|---|
+| `esp32dev` | Plain ESP32 DevKit | ESP32 | 4 MB | USB-UART bridge |
+| `heltec` | Heltec WiFi LoRa 32 V3 | ESP32-S3 | 8 MB | 128x64 OLED on SDA 17 / SCL 18 / RST 21 |
+| `lolin_s2_mini` | WEMOS LOLIN S2 Mini | ESP32-S2 | 4 MB | Native USB-C, no PSRAM (some units have 2 MB) |
+| `lolin_s2_pico` | WEMOS LOLIN S2 Pico | ESP32-S2 | 4 MB | Native USB-C, 2 MB PSRAM; its OLED is not used |
+| `lolin_s3` | WEMOS LOLIN S3 | ESP32-S3 | 16 MB | 8 MB PSRAM; native USB-C and USB-UART port |
+| `lolin_s3_mini` | WEMOS LOLIN S3 Mini | ESP32-S3 | 4 MB | 2 MB PSRAM, native USB-C |
+| `lolin_c3_mini` | WEMOS LOLIN C3 Mini | ESP32-C3 | 4 MB | RISC-V, native USB-C, no PSRAM |
+| `esp32-s2-saola-1` | Espressif ESP32-S2-Saola-1 | ESP32-S2 | 4 MB | 2 MB PSRAM, USB-UART bridge |
+| `esp32-s3-devkitc-1` | Espressif ESP32-S3-DevKitC-1 | ESP32-S3 | 8 MB | No PSRAM (N8), USB-UART port |
+| `esp32-c3-devkitm-1` | Espressif ESP32-C3-DevKitM-1 | ESP32-C3 | 4 MB | RISC-V, USB-UART bridge |
+
+All builds use the `espressif32` platform at 6.5.0 and need no extra
 libraries. CSI is already enabled in the Arduino ESP32 core's SDK config.
+The ESP32-S2 and ESP32-C3 have no Bluetooth, but the helper only needs WiFi.
+The board definitions set the bootloader offset: 0x1000 on ESP32 and
+ESP32-S2, 0x0 on ESP32-S3 and ESP32-C3 (`tools/flash_companion.py` knows
+this for each build). On native-USB boards the serial console uses the USB
+port (USB CDC on boot).
 
 ## Network: not required
 

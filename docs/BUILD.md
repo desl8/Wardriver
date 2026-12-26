@@ -271,8 +271,9 @@ with the crash on it. Those are the things to put in a bug report.
   its own runner, all at once, on every push and pull request. Build the
   board you are working on locally; CI covers the rest.
 - **Build every board locally:** `python tools/build_all.py` builds each
-  non-frozen board in `tools/boards.json` one at a time, then the companion
-  helpers, and uses `~/.pioarduino` for the C5/P4 boards. Options:
+  non-frozen board in `tools/boards.json` one at a time, then every companion
+  helper in `companion/platformio.ini`, and uses `~/.pioarduino` for the
+  C5/P4 boards. Options:
   `--only cyd,twatch-s3`, `--group std|c5`, `--skip-companion`,
   `--include-frozen`, `--keep-going`, `--dry-run`. A full run is slow.
 - **What to flash before a release:** `python tools/boards.py touched`

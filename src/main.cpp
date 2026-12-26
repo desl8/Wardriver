@@ -72,6 +72,7 @@ static bool s_senseReopenBoot = false;
 #if defined(ARDUINO_ARCH_ESP32) && !defined(TAB5)
 #define SENSE_NO_BLE 1
 #include "sense_arena.h"
+#include "sense_companion.h"
 #if !defined(CYD35)
 #define SENSE_ARENA 1
 static bool s_senseArenaOn = false;      // the frame buffer's bottom half is sensing's
@@ -3231,6 +3232,12 @@ static void enterLoraHome();
 static void enterClear();
 static void enterSettings();
 static void tdeckKey(char c, uint32_t now);
+#if defined(SENSE_CYD_APP) && !defined(TAB5)
+static void enterSensingMode();
+static void senseModeLeave();
+static void senseModeChoose(bool companion);
+static void senseWifiLeave();
+#endif
 static void tdeckKeysTick(uint32_t now) {
     static uint32_t at = 0;
     if (now - at < 25) return;
@@ -3275,8 +3282,13 @@ static void tdeckKey(char c, uint32_t now) {
     // re-calibrates, S is SLEEP (any key wakes). O still goes straight back
     // to the detector. The screen's own buttons still work by touch.
 #if !defined(TAB5)
+    else if (state == AppState::SENSE_MODE) {
+        if (c == '\b') senseModeLeave();
+        else if (c == 's' || c == 'S') senseModeChoose(false);
+        else if (c == 'c' || c == 'C') senseModeChoose(true);
+    }
     else if (state == AppState::SENSE_WIFI) {
-        if (c == '\b') { engine.stopRawScan(); enterSettings(); }
+        if (c == '\b') senseWifiLeave();
         else if (c == 'r' || c == 'R') { engine.stopRawScan(); engine.startRawWifiScan(); }
     }
 #endif
@@ -4633,6 +4645,8 @@ static void enterDesk() {
 // screen is up (the sensing tick in loop(), include/sense_cyd.h).
 // The network the picker chose; empty means the saved one the updates use.
 static char s_senseTargetSsid[33] = "";
+static AppState s_senseModeBack = AppState::CLEAR;   // where the mode chooser's BACK goes
+static bool     s_senseWifiFromMode = false;         // the WiFi picker came from the mode chooser
 
 static void enterSensingGo() {
     engine.stopRawScan();
@@ -4645,8 +4659,17 @@ static void enterSensingGo() {
 #if defined(TAB5)
 static void enterSensing() { enterSensingGo(); }
 #else
-// Every visit to HUMAN SENSING opens the WiFi picker first: saved networks,
-// then the ones the raw scan can hear.
+// Every visit to HUMAN SENSING opens the mode chooser first: STANDARD (this
+// board's own radio and a router) or COMPANION (the helper boards' heat map).
+static void enterSensingMode() {
+    s_senseModeBack = state;
+    engine.stopRawScan();
+    state = AppState::SENSE_MODE;
+    transitionStart = millis();
+    uiSenseModeInit(*canvas);
+}
+// STANDARD: the WiFi picker next: saved networks, then the ones the raw
+// scan can hear. COMPANION: straight to the heat map, no network needed.
 static void enterSensingMenu() {
     s_senseTargetSsid[0] = 0;
     engine.stopRawScan();
@@ -4655,7 +4678,33 @@ static void enterSensingMenu() {
     uiSenseWifiInit(*canvas);
     engine.startRawWifiScan();
 }
-static void enterSensing() { enterSensingMenu(); }
+static void enterSensing() { enterSensingMode(); }
+
+static void senseModeLeave() {
+    engine.stopRawScan();
+    if (s_senseModeBack == AppState::SETTINGS) enterSettings();
+    else enterClear();
+}
+
+static void senseModeChoose(bool companion) {
+    engine.stopRawScan();
+    senseCompSetMode(companion);
+    if (companion) {
+        s_senseWifiFromMode = false;
+        enterSensingGo();
+    } else {
+        s_senseWifiFromMode = true;
+        enterSensingMenu();
+    }
+}
+
+// BACK on the WiFi picker: the mode chooser when it came from there, else
+// SETTINGS (the sensing screen's own ADD WIFI path).
+static void senseWifiLeave() {
+    engine.stopRawScan();
+    if (s_senseWifiFromMode) enterSensingMode();
+    else enterSettings();
+}
 #endif
 #endif
 
@@ -9460,7 +9509,7 @@ void loop() {
         if (g_senseConsole && !Security::locked()) {   // SENSE OPEN / CLOSE / OPEN NOWIFI (bench)
             const uint8_t c = g_senseConsole; g_senseConsole = 0;
 #if !defined(TAB5)
-            if ((c == 1 || c == 3) && state != AppState::SENSING && state != AppState::SENSE_WIFI) { s_senseNoWifi = c == 3; if (c == 3) enterSensingGo(); else enterSensing(); }
+            if ((c == 1 || c == 3) && state != AppState::SENSING && state != AppState::SENSE_WIFI && state != AppState::SENSE_MODE) { s_senseNoWifi = c == 3; if (c == 3) enterSensingGo(); else enterSensing(); }
             else if (c == 2 && state == AppState::SENSE_WIFI) { engine.stopRawScan(); enterClear(); }
 #else
             if ((c == 1 || c == 3) && state != AppState::SENSING) { s_senseNoWifi = c == 3; enterSensing(); }
@@ -10395,7 +10444,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
 #if defined(SENSE_CYD_APP)
                 // Always boot to the main console. Only the restart that gives
                 // HUMAN SENSING the heap (#175) returns to the screen.
-                else if (s_senseReopenBoot && Settings::sensing() && !Security::locked()) enterSensing();
+                else if (s_senseReopenBoot && Settings::sensing() && !Security::locked()) enterSensingGo();
 #endif
                 else if (Settings::deskWanted())  enterDesk();   // switched off on the desk: back to it
                 else                              enterClear();
@@ -11871,13 +11920,6 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
 #endif
                         case SettingsRow::DETECTION_FILTER: enterDetFilter(); break;
                         case SettingsRow::POWER_SAVER: enterPower(); break;
-#if defined(SENSE_CYD_APP)
-                        case SettingsRow::SENSING:
-                            // Opens HUMAN SENSING; the detector pauses while it is up.
-                            Theme::showToast("HUMAN SENSING", "Detector paused while this is open", Theme::CYAN);
-                            enterSensing();
-                            break;
-#endif
                         case SettingsRow::EXT_SCREEN:
                             Settings::toggleExtScreen();
                             Theme::showToast(Settings::extScreen() ? "EXT SCREEN ON" : "EXT SCREEN OFF", nullptr, Theme::CYAN);
@@ -13378,6 +13420,16 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
         }
 #if defined(SENSE_CYD_APP)
 #if !defined(TAB5)
+        case AppState::SENSE_MODE: {
+            drawTwoBand([&](TFT_eSPI& t, bool) { uiSenseModeTick(t, now); });
+            if (touchJustDown) {
+                const SenseModeHit hit = uiSenseModeHit(*canvas, tp.x, tp.y);
+                if (hit == SenseModeHit::STANDARD)       { lastTouch = now; senseModeChoose(false); }
+                else if (hit == SenseModeHit::COMPANION) { lastTouch = now; senseModeChoose(true); }
+                else if (hit == SenseModeHit::BACK)      { lastTouch = now; senseModeLeave(); }
+            }
+            break;
+        }
         case AppState::SENSE_WIFI: {
             drawTwoBand([&](TFT_eSPI& t, bool) { uiSenseWifiTick(t, now, engine); });
             static int sDragLastY = 0, sDragAccum = 0;
@@ -13391,8 +13443,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                     engine.startRawWifiScan();
                     uiSenseWifiSelect(-1);
                 } else if (hit == SenseWifiHit::BACK) {
-                    engine.stopRawScan();
-                    enterSettings();
+                    senseWifiLeave();
                 } else if (hit == SenseWifiHit::ROW) {
                     const SenseWifiKind kind = uiSenseWifiKind(row);
                     const char* ssid = uiSenseWifiSsid(row);
@@ -13448,6 +13499,7 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                     // No saved network: back to the picker. Leaving SENSING hands
                     // the radio back, which the picker's scan needs.
 #if !defined(TAB5)
+                    s_senseWifiFromMode = false;
                     enterSensingMenu();
 #else
                     enterWifiNets();

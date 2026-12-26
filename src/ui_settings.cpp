@@ -102,9 +102,10 @@ static const SettingsRow ALL_ROWS[] = {
     // what it has been told to ignore.
     SettingsRow::MY_ALERTS,
     SettingsRow::IGNORED_DEVICES,
-#if defined(SENSE_CYD_APP)
-    // Beside what the detector listens for: what the board's radio senses
-    // (the detector paused while HUMAN SENSING is up).
+#if defined(SENSE_CYD_APP) && defined(SENSE_SETTINGS_ROW)
+    // No row in the menu any more: the main screen's SENSE button opens
+    // HUMAN SENSING now (its STANDARD / COMPANION chooser). SENSE_SETTINGS_ROW
+    // is set only by the cardputer-zero (CM0) build, which has no SENSE button.
     SettingsRow::SENSING,
 #endif
 #if defined(CARDPUTER_ADV)

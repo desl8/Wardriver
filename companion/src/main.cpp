@@ -18,8 +18,8 @@
 // The board answers $Q (who is there?) with its report at once, and $R
 // (recalibrate) by zeroing its calibration.
 //
-// Works on a plain ESP32 DevKit and on a Heltec WiFi LoRa 32 V2 (its OLED
-// shows the same numbers; the LoRa radio is not used).
+// Works on a plain ESP32 DevKit and on a Heltec WiFi LoRa 32 V3 (the
+// ESP32-S3 board; its OLED shows the same numbers; the LoRa radio is not used).
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -286,7 +286,7 @@ static void consoleTick() {
   }
 }
 
-// ---- The OLED (Heltec LoRa 32 V2) ----------------------------------------------
+// ---- The OLED (Heltec LoRa 32 V3) ----------------------------------------------
 #ifdef COMPANION_OLED
 static Oled s_oled;
 static bool s_oledOk = false;
@@ -357,8 +357,12 @@ void setup() {
   note("commands: join <ssid> <pass> | forget | cal | info | help");
 
 #ifdef COMPANION_OLED
-  // Heltec WiFi LoRa 32 V2: OLED on SDA 4, SCL 15, RST 16.
-  s_oledOk = s_oled.begin(4, 15, 16);
+  // Heltec WiFi LoRa 32 V3 (ESP32-S3): OLED on SDA 17, SCL 18, RST 21.
+  // Vext (GPIO 36) low powers the OLED.
+  pinMode(36, OUTPUT);
+  digitalWrite(36, LOW);
+  delay(50);
+  s_oledOk = s_oled.begin(17, 18, 21);
   if (s_oledOk) oledDraw(millis());
 #endif
 }
