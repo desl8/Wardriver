@@ -21,6 +21,7 @@
 #include "ui_sensing_cyd.h"
 #include "sense_store.h"
 #include "sense_cyd.h"
+#include "sense_companion.h"
 #include "settings.h"
 #include "theme.h"
 #if SENSE_RICH
@@ -46,6 +47,7 @@ uint8_t s_page = 0;   // 0 SENSING, 1 SCOPE, 2 SNEAK, 3 VITALS
 #endif
 const char* s_lastWord = nullptr;
 uint32_t s_wordAt = 0;
+uint8_t s_selNode = 0;   // companion map: the selected helper, 1-based; 0 none
 
 inline uint16_t mixc(uint16_t a, uint16_t b, int t256) { if (t256 < 0) t256 = 0; if (t256 > 256) t256 = 256; return Theme::blend(a, b, (uint16_t)t256); }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -279,19 +281,22 @@ void backdrop(TFT_eSPI& t, uint32_t now) {
 
 void statusLine(TFT_eSPI& t, uint32_t now) {
     const SenseReport& s = SenseStore::last();
+    // The mode chip, top left: [CMP] in companion mode, [STD] in standard mode.
+    // A tap on it (uiSensingTap) switches modes; it is the live light too.
+    if (senseCompMode()) {
+        t.drawRect(34, 3, 36, 12, Theme::CYAN);
+        textT(t, 52, 6, "CMP", Theme::CYAN, 1, 1);
+        const uint8_t n = senseCompNodeCount();
+        char nb[24]; snprintf(nb, sizeof nb, "%u NODE%s", (unsigned)n, n == 1 ? "" : "S");
+        textT(t, 84, 6, nb, Theme::CYAN, 1);
+        return;
+    }
     const bool fresh = SenseStore::fresh(now) && senseModeLive(s.mode);
     char b[40];
-    if (fresh && (now % 1000) < 600) t.fillCircle(36, 9, 3, Theme::GREEN);
-#if defined(__EMSCRIPTEN__)
-    // The web emulator plays a made-up room (sim/sense_cyd_sim.cpp): it says
-    // so where a board says LIVE, so nobody takes it for their own room.
-    textT(t, 42, 6, "DEMO", Theme::AMBER, 1);
-#else
-    // NO MEMORY: the board could not spare the room for its readings, so it
-    // would otherwise sit on WAIT for good with nothing to say why (#175).
-    textT(t, 42, 6, fresh ? "LIVE" : senseCydNoMemory() ? "NO MEMORY - RESTART" : (senseCydNetwork()[0] ? "WAIT" : "NO WIFI"),
-          fresh ? Theme::GREEN : senseCydNoMemory() ? Theme::RED : Theme::AMBER, 1);
-#endif
+    const uint16_t chip = fresh ? Theme::GREEN : Theme::AMBER;
+    t.drawRect(34, 3, 36, 12, chip);
+    textT(t, 52, 6, "STD", chip, 1, 1);
+    if (fresh && (now % 1000) < 600) t.fillCircle(30, 9, 2, Theme::GREEN);
     int cx = 84;
 #if SENSE_RICH
     // SCOPE, SNEAK and VITALS are EXPERIMENTAL (more than "something moved"
@@ -539,6 +544,149 @@ void banner(TFT_eSPI& t, uint32_t now) {
     }
 }
 
+// ---- COMPANION MODE: the rough layout and its live heat map -------------------
+// The helpers (companion/ firmware) broadcast their motion score; each has a
+// place on this rough map (the user taps a helper, then taps where it sits).
+// A soft blob around every online helper grows with its score, and the
+// blobs sum, so movement between two helpers shows between them. A blob is
+// an estimate, not a measurement: it says roughly where the movement is.
+struct MapRect { int x, y, w, h; };
+MapRect mapGeom(int W, int H) {
+    const int top = 20;
+    const int bottom = s_L->btOn ? (H - s_L->btH - 6 - 4) : (H - 16);
+    MapRect m = { 4, top, W - 8, bottom - top };
+    if (m.h < 40) m.h = 40;
+    return m;
+}
+// Helper i's place on the map, 0..1 across and down: the saved place, or a
+// default spot on a ring for a helper the user has not placed yet.
+void nodeUnit(uint8_t i, uint8_t count, uint16_t id, float& ux, float& uy) {
+    uint8_t x, y;
+    if (senseCompPlace(id, x, y)) { ux = x / 255.0f; uy = y / 255.0f; return; }
+    const float a = -1.5708f + 6.2831853f * (float)i / (float)(count ? count : 1);
+    ux = 0.5f + 0.34f * cosf(a);
+    uy = 0.5f + 0.34f * sinf(a);
+}
+uint16_t heatColor(float v) {
+    if (v < 0.30f) return mixc(Theme::BG, Theme::PURPLE, (int)(255 * v / 0.30f));
+    if (v < 0.55f) return mixc(Theme::PURPLE, Theme::PINK, (int)(255 * (v - 0.30f) / 0.25f));
+    if (v < 0.80f) return mixc(Theme::PINK, Theme::VAPOR_YELLOW, (int)(255 * (v - 0.55f) / 0.25f));
+    return mixc(Theme::VAPOR_YELLOW, Theme::WHITE, (int)(255 * (v - 0.80f) / 0.20f));
+}
+void companionNodes(SenseCompNode* nodes, uint8_t& count) {
+    count = 0;
+    for (uint8_t i = 0; i < senseCompNodeCount() && count < SENSE_COMP_MAX_NODES; i++) {
+        SenseCompNode n;
+        if (senseCompNode(i, n)) nodes[count++] = n;
+    }
+}
+void companionScreen(TFT_eSPI& t, uint32_t now) {
+    const int W = t.width(), H = t.height();
+    const MapRect M = mapGeom(W, H);
+    backdrop(t, now);
+    t.fillRect(M.x, M.y, M.w, M.h, mixc(Theme::BG, Theme::PURPLE, 20));
+    for (int x = M.x + 32; x < M.x + M.w; x += 32) t.drawFastVLine(x, M.y, M.h, mixc(Theme::BG, Theme::PURPLE, 85));
+    for (int y = M.y + 32; y < M.y + M.h; y += 32) t.drawFastHLine(M.x, y, M.w, mixc(Theme::BG, Theme::PURPLE, 85));
+
+    SenseCompNode nodes[SENSE_COMP_MAX_NODES]; uint8_t count = 0;
+    companionNodes(nodes, count);
+    float ux[SENSE_COMP_MAX_NODES], uy[SENSE_COMP_MAX_NODES];
+    for (uint8_t i = 0; i < count; i++) nodeUnit(i, count, nodes[i].id, ux[i], uy[i]);
+
+    // The heat map: how much movement each cell could see, summed over the
+    // online helpers with a soft falloff around each one.
+    const int CS = 8, cols = M.w / CS, rows = M.h / CS;
+    const int ox = M.x + (M.w - cols * CS) / 2, oy = M.y + (M.h - rows * CS) / 2;
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+            const float u = (c + 0.5f) / cols, v = (r + 0.5f) / rows;
+            float heat = 0;
+            for (uint8_t i = 0; i < count; i++) {
+                if (!nodes[i].online || nodes[i].state == SENSE_STATE_CAL) continue;
+                const float w = nodes[i].score / 100.0f;
+                if (w < 0.05f) continue;
+                const float dx = u - ux[i], dy = v - uy[i];
+                const float d2 = dx * dx + dy * dy;
+                if (d2 > 0.36f) continue;
+                heat += w * expf(-d2 / (2.0f * 0.20f * 0.20f));
+            }
+            if (heat > 0.05f) {
+                if (heat > 1.0f) heat = 1.0f;
+                t.fillRect(ox + c * CS, oy + r * CS, CS, CS, heatColor(heat));
+            }
+        }
+    }
+    // The helpers, on top of the heat: one dot each, a white ring on the selected one.
+    uint8_t hottest = 0, hotScore = 0; bool anyOnline = false;
+    for (uint8_t i = 0; i < count; i++) {
+        const SenseCompNode& n = nodes[i];
+        const int px = M.x + (int)(ux[i] * (M.w - 1)), py = M.y + (int)(uy[i] * (M.h - 1));
+        if (n.online) {
+            anyOnline = true;
+            if (n.score > hotScore) { hotScore = n.score; hottest = i; }
+        }
+        const uint16_t col = !n.online ? mixc(Theme::BG, Theme::WHITE, 90)
+                           : n.state == SENSE_STATE_MOTION ? Theme::VAPOR_PINK
+                           : n.state == SENSE_STATE_POSSIBLE ? Theme::AMBER
+                           : (n.state == SENSE_STATE_CAL || n.state == SENSE_STATE_LOWDATA) ? mixc(Theme::BG, Theme::CYAN, 170)
+                           : Theme::GREEN;
+        t.fillCircle(px, py, 5, mixc(Theme::BG, col, 70));
+        t.drawCircle(px, py, 5, col);
+        t.fillCircle(px, py, 2, n.online ? Theme::WHITE : col);
+        if (s_selNode == (uint8_t)(i + 1)) t.drawCircle(px, py, 9, Theme::WHITE);
+        char lb[8]; snprintf(lb, sizeof lb, "H%u", (unsigned)(i + 1));
+        textT(t, px + 8, py - 4, lb, n.online ? Theme::WHITE : mixc(Theme::BG, Theme::WHITE, 110), 1);
+    }
+    // The strip along the bottom of the map: the link, and the hottest helper
+    // or the search for helpers.
+    const int sy = M.y + M.h - 10;
+    t.fillRect(M.x, sy, M.w, 10, mixc(Theme::BG, Theme::BLACK, 140));
+    char line[80];
+    if (!count) {
+        snprintf(line, sizeof line, "SEARCHING FOR COMPANIONS%.*s", (int)((now / 400) % 4), "...");
+        textT(t, M.x + 4, sy + 1, line, Theme::CYAN, 1);
+    } else {
+        snprintf(line, sizeof line, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
+                 (unsigned)count, count == 1 ? "" : "s");
+        textT(t, M.x + 4, sy + 1, line, Theme::CYAN, 1);
+        char st[24]; uint16_t sc = Theme::AMBER;
+        if (!anyOnline) { snprintf(st, sizeof st, "NO HELPERS ONLINE"); }
+        else if (hotScore >= 28) { snprintf(st, sizeof st, "MOTION NEAR H%u", (unsigned)(hottest + 1)); sc = Theme::VAPOR_PINK; }
+        else if (hotScore >= 12) { snprintf(st, sizeof st, "MOVE NEAR H%u", (unsigned)(hottest + 1)); }
+        else { snprintf(st, sizeof st, "ROOM STILL"); sc = Theme::GREEN; }
+        const int lw = (int)strlen(st) * 6;
+        if (M.w >= 230) textT(t, M.x + M.w - lw - 4, sy + 1, st, sc, 1);
+    }
+    // How to place a helper (or that helpers are needed at all).
+    textT(t, M.x + 4, M.y + 3, count ? "TAP HELPER, TAP ITS PLACE" : "FLASH companion/ FIRMWARE ON HELPERS",
+          mixc(Theme::BG, Theme::WHITE, 140), 1);
+    t.drawRect(M.x, M.y, M.w, M.h, Theme::PURPLE);
+}
+// A tap on the map: pick the helper under it, or put the picked helper there.
+void companionTap(int x, int y, int W, int H) {
+    const MapRect M = mapGeom(W, H);
+    if (x < M.x || x >= M.x + M.w || y < M.y || y >= M.y + M.h) return;
+    SenseCompNode nodes[SENSE_COMP_MAX_NODES]; uint8_t count = 0;
+    companionNodes(nodes, count);
+    int pick = -1;
+    for (uint8_t i = 0; i < count; i++) {
+        float ux, uy; nodeUnit(i, count, nodes[i].id, ux, uy);
+        const int px = M.x + (int)(ux * (M.w - 1)), py = M.y + (int)(uy * (M.h - 1));
+        const int dx = x - px, dy = y - py;
+        if (dx * dx + dy * dy <= 14 * 14) { pick = i; break; }
+    }
+    if (pick >= 0) { s_selNode = (uint8_t)(pick + 1); return; }
+    if (s_selNode >= 1 && s_selNode <= count) {
+        int nx = (int)((float)(x - M.x) / (float)(M.w - 1) * 255.0f + 0.5f);
+        int ny = (int)((float)(y - M.y) / (float)(M.h - 1) * 255.0f + 0.5f);
+        if (nx < 0) nx = 0;
+        if (nx > 255) nx = 255;
+        if (ny < 0) ny = 0;
+        if (ny > 255) ny = 255;
+        senseCompSetPlace(nodes[s_selNode - 1].id, (uint8_t)nx, (uint8_t)ny);
+    }
+}
+
 void buttons(TFT_eSPI& t) {
 #if SENSE_RICH
     static const char* const PAGES[4][3] = {
@@ -609,6 +757,13 @@ void uiSensingTick(TFT_eSPI& t, uint32_t now, bool advance) {
         return;
     }
 #endif
+    if (senseCompMode()) {   // companion mode: the heat map in place of the standard screen
+        companionScreen(t, now);
+        Theme::drawTitleBar(t, ">> HUMAN SENSING <<");
+        statusLine(t, now);
+        buttons(t);
+        return;
+    }
     backdrop(t, now);
     spectrum(t);
     tileRow(t, now);
@@ -625,6 +780,13 @@ void uiSensingTick(TFT_eSPI& t, uint32_t now, bool advance) {
 SensingTap uiSensingTap(int x, int y, int screenW, int screenH, uint32_t now) {
     s_L = &layFor(screenW, screenH);
     const Bar g = barGeom(screenW, screenH);
+    // The mode chip, top left: standard <-> companion. Stored, so the board
+    // comes back to it. No WiFi network is needed for companion mode.
+    if (y < 18 && x >= 32 && x <= 74) {
+        senseCompSetMode(!senseCompMode());
+        s_lastWord = nullptr; s_selNode = 0;
+        return SensingTap::NONE;
+    }
 #if SENSE_RICH
     // The page dots: a tap on them turns the page (left half back, right half on).
     {
@@ -647,6 +809,7 @@ SensingTap uiSensingTap(int x, int y, int screenW, int screenH, uint32_t now) {
         }
         return SensingTap::NONE;
     }
+    if (senseCompMode()) { companionTap(x, y, screenW, screenH); return SensingTap::NONE; }
     // No saved network: the banner is the way to add one. With no button bar
     // (the boards with no touch screen), a press on the banner is RECAL.
     if (y >= s_L->bnY && y < s_L->bnY + s_L->bnH) {
@@ -663,6 +826,9 @@ void uiSensingSwipe(int dir) {
 }
 uint8_t uiSensingPage() { return s_page; }
 bool uiSensingKey(char c, uint32_t now) {
+    if (c == 'm' || c == 'M') {   // standard <-> companion mode
+        senseCompSetMode(!senseCompMode()); s_lastWord = nullptr; s_selNode = 0; return true;
+    }
     if (c == ',' || c == '<') { uiSensingSwipe(-1); return true; }
     if (c == '.' || c == '>') { uiSensingSwipe(1); return true; }
     if (s_page == 2 && (c == '\n' || c == '\r' || c == ' ')) { sneakStart(now); return true; }

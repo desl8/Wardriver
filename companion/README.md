@@ -1,0 +1,73 @@
+# companion/ -- HUMAN SENSING companion firmware
+
+A small helper firmware for **COMPANION MODE** in HUMAN SENSING. Flash it on
+plain ESP32 boards or Heltec WiFi LoRa 32 V2 boards (the OLED shows the
+numbers; the LoRa radio is not used). Each helper scores movement in its WiFi
+channel state with the same CSI motion engine as the main firmware, and
+broadcasts a one-line report. The board in companion mode collects the
+reports and draws a live heat map on a rough layout you draw on its screen.
+
+## Build and flash
+
+```sh
+pio run -e esp32dev            # plain ESP32 (ESP32 DevKit and most clones)
+pio run -e esp32dev -t upload
+pio run -e heltec              # Heltec WiFi LoRa 32 V2 + OLED
+pio run -e heltec -t upload
+```
+
+The build uses the `espressif32` platform at 6.5.0 and needs no extra
+libraries. CSI is already enabled in the Arduino ESP32 core's SDK config.
+
+## Network: not required
+
+- **No network (default):** every helper talks over ESP-NOW broadcast on
+  channel 6 (2.4 GHz). Helpers send a tiny broadcast ping every 20 ms so the
+  other helpers' radios have frames to measure. The board in companion mode
+  listens on the same channel, and nothing else is needed.
+- **With a WiFi network (stronger):** run `join <ssid> <pass>` on each
+  helper's serial console (115200). The helper joins that network, adds the
+  router's traffic to its model, and also sends its report by UDP broadcast
+  on port 42123. The board in companion mode joins its own saved network and
+  listens on the same port. If the network does not answer within 10 s, the
+  helper falls back to ESP-NOW by itself.
+
+## Serial console (115200)
+
+```
+join <ssid> <pass>   join a network (saved, used on every boot)
+forget               drop the saved network, ESP-NOW channel 6 only
+cal                  recalibrate: keep the room still for 15 s
+info                 id, MAC, link, peers, heap
+help
+```
+
+Every second the helper prints a line for the bench:
+`$L,<id>,<score>,<state>,<cal>,<rel>,<rssi>,<rate>,<peers>`.
+
+## Protocol
+
+`include/sense_companion.h` is the single source of truth:
+
+```
+$C,<id>,<score>,<state>,<cal>,<rel>,<rssi>,<rate>   helper -> board, twice a second
+$Q,<id>                                             board -> helpers: who is there?
+$R,<id>                                             board -> helpers: recalibrate
+```
+
+## Bench check
+
+1. Flash two or more helpers (one can be the board itself in companion mode).
+2. Open a serial console. Expect `# companion <id> up ...`, then `$L` lines
+   with `cal` climbing to 100 over 15 s (keep the room still).
+3. Walk near a helper: its `score` climbs and its `state` goes to 4 (MOTION).
+4. On the board: open HUMAN SENSING and tap the top-left `[STD]` chip. It
+   changes to `[CMP]` and the companion screen appears. Helpers show up as
+   `H1`, `H2`, ... Tap a helper, then tap where it sits on the room map. The
+   heat blobs grow near whichever helper sees movement.
+5. Tap `[CMP]` to go back to standard mode. The mode is saved across a
+   restart.
+
+Blobs are rough estimates from each helper's own score, not measured
+positions. A helper sees movement near its radio path; the map shows roughly
+where that is.

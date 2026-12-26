@@ -21,6 +21,7 @@
 #include <string.h>
 #include "sense_cyd.h"
 #include "sense_store.h"
+#include "sense_companion.h"
 #if SENSE_RICH
 #include "sense_vitals.h"
 #include "ui_sensing_cyd.h"
@@ -103,9 +104,11 @@ static void vitStep(uint32_t now);
 // The emulator's driver: begin() fills the last 30 s, step() keeps it going.
 void simSenseBegin(uint32_t now) {
     const char* e = getenv("SQUACHSIM_SENSE");
+    // SQUACHSIM_SENSE=companion: the companion heat map, with made-up helpers.
+    senseCompSetMode(e && !strcmp(e, "companion"));
     s_room = !e ? R_CLEAR : !strcmp(e, "presence") ? R_PRESENCE : !strcmp(e, "motion") ? R_MOTION
            : !strcmp(e, "cal") ? R_CAL : !strcmp(e, "low") ? R_LOW : !strcmp(e, "join") ? R_JOIN
-           : !strcmp(e, "nowifi") ? R_NOWIFI : R_CLEAR;
+           : !strcmp(e, "nowifi") ? R_NOWIFI : !strcmp(e, "companion") ? R_CLEAR : R_CLEAR;
     SenseStore::begin();
     s_head = s_count = 0;
 #if SENSE_RICH
@@ -184,3 +187,31 @@ static void vitStep(uint32_t now) {
 void senseCydStop()    { s_running = false; }
 bool senseCydRunning() { return s_running; }
 void senseCydTick()    { if (s_running) simSenseStep(millis()); }
+
+// ---- COMPANION MODE, pretended: four made-up helpers, one walking around ----
+// The real engine is src/sense_cyd/sense_companion.cpp; a PC has no ESP-NOW
+// and no radio, so this gives the companion screen four helpers whose scores
+// move from one to the next, the way somebody walking through a room would.
+bool senseCompSupported() { return true; }
+void senseCompStart(const char*, const char*) {}
+void senseCompStop() {}
+void senseCompTick() {}
+bool senseCompRunning() { return senseCompMode(); }
+void senseCompCommand(const char*) {}
+uint8_t senseCompLink() { return 0; }
+uint16_t senseCompChannel() { return SENSE_COMP_CHANNEL; }
+uint8_t senseCompNodeCount() { return senseCompMode() ? 4 : 0; }
+bool senseCompNode(uint8_t i, SenseCompNode& out) {
+    if (i >= 4 || !senseCompMode()) return false;
+    static const uint16_t ids[4] = { 0x1A2B, 0x4C5D, 0x6E7F, 0x8091 };
+    const uint32_t at = millis();
+    const uint32_t cyc = (at / 3000) % 4;
+    const bool hot = ((cyc + 3) % 4) == i;
+    out = {};
+    out.id = ids[i];
+    out.score = hot ? (uint8_t)(55 + 30 * fabsf(sinf(at / 600.0f))) : (uint8_t)(4 + 6 * fabsf(sinf(at / 900.0f + i)));
+    out.state = hot ? SENSE_STATE_MOTION : SENSE_STATE_STILL;
+    out.cal = 100; out.rel = 85; out.rssi = -55; out.rate = 42;
+    out.online = true; out.lastSeen = at;
+    return true;
+}

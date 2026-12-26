@@ -25,6 +25,7 @@
 #include <new>
 #include "sense_cyd.h"
 #include "sense_store.h"
+#include "sense_companion.h"
 #include "settings.h"
 #include "csi_motion_model.h"
 #include "sense_arena.h"   // the 2.8": model and spectrum in the frame buffer's spare half
@@ -941,6 +942,7 @@ static void onWifiEvent(WiFiEvent_t e, WiFiEventInfo_t info) {
 // ---- The app's side (include/sense_cyd.h) -----------------------------------
 // The screen's RECAL and the console's SENSE <cmd> land here.
 void senseCydCommand(const char* cmd) {
+  if (senseCompMode()) { senseCompCommand(cmd); return; }
   char b[160];
   strncpy(b, cmd, sizeof b - 1); b[sizeof b - 1] = 0;
   command(b);
@@ -949,7 +951,7 @@ void senseCydCommand(const char* cmd) {
 // The detector has already let go of the radio (startUpdateRadio). ssid
 // empty: nothing to join, and the screen says ADD WIFI.
 static bool s_noMemory = false;   // the buffers could not be had: see senseCydNoMemory()
-void senseCydStart(const char* ssid, const char* pass) {
+static void stdStart(const char* ssid, const char* pass) {
   if (s_running) return;
   static wifi_event_id_t evId = 0;
   if (!evId) evId = WiFi.onEvent(onWifiEvent);
@@ -985,7 +987,7 @@ void senseCydStart(const char* ssid, const char* pass) {
 
 // Leave the radio the way the WiFi update leaves it: no association, no CSI,
 // no ping. The caller hands it back to the detector (stopUpdateRadio).
-void senseCydStop() {
+static void stdStop() {
   if (!s_running) return;
   if (s_scanning) { esp_wifi_scan_stop(); WiFi.scanDelete(); s_scanning = false; }
   stopPing(); csiStop(); s_haveAp = false;
@@ -1015,8 +1017,44 @@ void senseCydStop() {
 }
 
 volatile uint8_t g_senseConsole = 0;
-void senseCydTick() { if (s_running) tickBody(millis()); }
-bool senseCydRunning() { return s_running; }
+static void stdTick() { if (s_running) tickBody(millis()); }
+static bool stdRunning() { return s_running; }
+
+// ---- The mode switch: standard engine or companion engine (include/sense_companion.h) ----
+// main.cpp only opens and closes HUMAN SENSING (senseCydStart / Stop / Tick);
+// which engine runs depends on the saved mode. Switching the mode on the
+// screen while it is open swaps the engines on the next tick.
+static bool s_compOn = false;
+static char s_compSsid[33], s_compPass[65];
+
+void senseCydStart(const char* ssid, const char* pass) {
+  strncpy(s_compSsid, ssid ? ssid : "", sizeof s_compSsid - 1); s_compSsid[sizeof s_compSsid - 1] = 0;
+  strncpy(s_compPass, pass ? pass : "", sizeof s_compPass - 1); s_compPass[sizeof s_compPass - 1] = 0;
+  if (senseCompMode() && senseCompSupported()) {
+    s_compOn = true;
+    senseCompStart(s_compSsid, s_compPass);   // "" = ESP-NOW only, no network needed
+  } else {
+    s_compOn = false;
+    stdStart(ssid, pass);
+  }
+}
+
+void senseCydStop() {
+  if (s_compOn) { senseCompStop(); s_compOn = false; }
+  stdStop();
+  memset(s_compPass, 0, sizeof s_compPass);
+}
+
+void senseCydTick() {
+  const bool wantComp = senseCompMode() && senseCompSupported();
+  if (wantComp != s_compOn) {
+    if (wantComp) { stdStop(); senseCompStart(s_compSsid, s_compPass); s_compOn = true; }
+    else { senseCompStop(); s_compOn = false; stdStart(s_compSsid, s_compPass); }
+  }
+  if (s_compOn) senseCompTick(); else stdTick();
+}
+
+bool senseCydRunning() { return s_compOn || stdRunning(); }
 const char* senseCydNetwork() { return s_ssid; }
 bool senseCydNoMemory() { return s_noMemory; }
 uint16_t senseCydReason() { return s_discReason; }
