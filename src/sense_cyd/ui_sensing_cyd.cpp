@@ -567,6 +567,20 @@ void nodeUnit(uint8_t i, uint8_t count, uint16_t id, float& ux, float& uy) {
     ux = 0.5f + 0.34f * cosf(a);
     uy = 0.5f + 0.34f * sinf(a);
 }
+// Where a fixed marker (the CYD, the router) sits: its saved place, or a
+// default spot clear of the helper ring.
+void markerUnit(uint16_t id, float defUx, float defUy, float& ux, float& uy) {
+    uint8_t x, y;
+    if (senseCompPlace(id, x, y)) { ux = x / 255.0f; uy = y / 255.0f; return; }
+    ux = defUx; uy = defUy;
+}
+void drawMapMarker(TFT_eSPI& t, int px, int py, uint16_t col, const char* lb, bool sel) {
+    t.fillRect(px - 4, py - 4, 9, 9, mixc(Theme::BG, col, 70));
+    t.drawRect(px - 4, py - 4, 9, 9, col);
+    t.fillRect(px - 1, py - 1, 3, 3, Theme::WHITE);
+    if (sel) t.drawRect(px - 7, py - 7, 15, 15, Theme::WHITE);
+    textT(t, px + 8, py - 4, lb, Theme::WHITE, 1);
+}
 uint16_t heatColor(float v) {
     if (v < 0.30f) return mixc(Theme::BG, Theme::PURPLE, (int)(255 * v / 0.30f));
     if (v < 0.55f) return mixc(Theme::PURPLE, Theme::PINK, (int)(255 * (v - 0.30f) / 0.25f));
@@ -637,6 +651,18 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
         char lb[8]; snprintf(lb, sizeof lb, "H%u", (unsigned)(i + 1));
         textT(t, px + 8, py - 4, lb, n.online ? Theme::WHITE : mixc(Theme::BG, Theme::WHITE, 110), 1);
     }
+    // The board itself, and the router when the board is on a WiFi network.
+    const uint8_t SEL_CYD = SENSE_COMP_MAX_NODES + 1, SEL_ROUTER = SENSE_COMP_MAX_NODES + 2;
+    {
+        float cx, cy; markerUnit(SENSE_COMP_ID_CYD, 0.50f, 0.88f, cx, cy);
+        const int px = M.x + (int)(cx * (M.w - 1)), py = M.y + (int)(cy * (M.h - 1));
+        drawMapMarker(t, px, py, Theme::CYAN, "CYD", s_selNode == SEL_CYD);
+    }
+    if (senseCompLink() == 1) {
+        float rx, ry; markerUnit(SENSE_COMP_ID_ROUTER, 0.50f, 0.14f, rx, ry);
+        const int px = M.x + (int)(rx * (M.w - 1)), py = M.y + (int)(ry * (M.h - 1));
+        drawMapMarker(t, px, py, Theme::AMBER, "ROUTER", s_selNode == SEL_ROUTER);
+    }
     // The strip along the bottom of the map: the link, and the hottest helper
     // or the search for helpers.
     const int sy = M.y + M.h - 10;
@@ -657,8 +683,8 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
         const int lw = (int)strlen(st) * 6;
         if (M.w >= 230) textT(t, M.x + M.w - lw - 4, sy + 1, st, sc, 1);
     }
-    // How to place a helper (or that helpers are needed at all).
-    textT(t, M.x + 4, M.y + 3, count ? "TAP HELPER, TAP ITS PLACE" : "FLASH companion/ FIRMWARE ON HELPERS",
+    // How to place a marker (or that helpers are needed at all).
+    textT(t, M.x + 4, M.y + 3, count ? "TAP MARKER, TAP ITS PLACE" : "FLASH companion/ FIRMWARE ON HELPERS",
           mixc(Theme::BG, Theme::WHITE, 140), 1);
     t.drawRect(M.x, M.y, M.w, M.h, Theme::PURPLE);
 }
@@ -675,15 +701,37 @@ void companionTap(int x, int y, int W, int H) {
         const int dx = x - px, dy = y - py;
         if (dx * dx + dy * dy <= 14 * 14) { pick = i; break; }
     }
-    if (pick >= 0) { s_selNode = (uint8_t)(pick + 1); return; }
-    if (s_selNode >= 1 && s_selNode <= count) {
+    if (pick >= 0) {
+        s_selNode = (uint8_t)(pick + 1);
+        senseCompBlink(nodes[pick].id);   // flash that helper's status light to tell it apart
+        return;
+    }
+    const uint8_t SEL_CYD = SENSE_COMP_MAX_NODES + 1, SEL_ROUTER = SENSE_COMP_MAX_NODES + 2;
+    const bool showRouter = senseCompLink() == 1;
+    {
+        float cx, cy; markerUnit(SENSE_COMP_ID_CYD, 0.50f, 0.88f, cx, cy);
+        const int px = M.x + (int)(cx * (M.w - 1)), py = M.y + (int)(cy * (M.h - 1));
+        const int dx = x - px, dy = y - py;
+        if (dx * dx + dy * dy <= 14 * 14) { s_selNode = SEL_CYD; return; }
+    }
+    if (showRouter) {
+        float rx, ry; markerUnit(SENSE_COMP_ID_ROUTER, 0.50f, 0.14f, rx, ry);
+        const int px = M.x + (int)(rx * (M.w - 1)), py = M.y + (int)(ry * (M.h - 1));
+        const int dx = x - px, dy = y - py;
+        if (dx * dx + dy * dy <= 14 * 14) { s_selNode = SEL_ROUTER; return; }
+    }
+    uint16_t selId = 0;
+    if (s_selNode >= 1 && s_selNode <= count) selId = nodes[s_selNode - 1].id;
+    else if (s_selNode == SEL_CYD) selId = SENSE_COMP_ID_CYD;
+    else if (s_selNode == SEL_ROUTER && showRouter) selId = SENSE_COMP_ID_ROUTER;
+    if (selId) {
         int nx = (int)((float)(x - M.x) / (float)(M.w - 1) * 255.0f + 0.5f);
         int ny = (int)((float)(y - M.y) / (float)(M.h - 1) * 255.0f + 0.5f);
         if (nx < 0) nx = 0;
         if (nx > 255) nx = 255;
         if (ny < 0) ny = 0;
         if (ny > 255) ny = 255;
-        senseCompSetPlace(nodes[s_selNode - 1].id, (uint8_t)nx, (uint8_t)ny);
+        senseCompSetPlace(selId, (uint8_t)nx, (uint8_t)ny);
     }
 }
 

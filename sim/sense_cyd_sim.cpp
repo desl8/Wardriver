@@ -198,6 +198,7 @@ void senseCompStop() {}
 void senseCompTick() {}
 bool senseCompRunning() { return senseCompMode(); }
 void senseCompCommand(const char*) {}
+void senseCompBlink(uint16_t) {}
 uint8_t senseCompLink() { return 0; }
 uint16_t senseCompChannel() { return SENSE_COMP_CHANNEL; }
 uint8_t senseCompNodeCount() { return senseCompMode() ? 4 : 0; }

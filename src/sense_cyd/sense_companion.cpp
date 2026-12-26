@@ -178,6 +178,13 @@ void senseCompCommand(const char* cmd) {
   }
 }
 
+void senseCompBlink(uint16_t id) {
+  if (!s_on || !id) return;
+  char b[24]; const int n = senseCompFormatBlink(b, sizeof b, id);
+  sendLine(b, n);
+  note("asked helper %04X to blink", (unsigned)id);
+}
+
 void senseCompStart(const char* ssid, const char* pass) {
   if (s_on) return;
   strncpy(s_ssid, ssid ? ssid : "", sizeof s_ssid - 1); s_ssid[sizeof s_ssid - 1] = 0;

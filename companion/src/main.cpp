@@ -16,7 +16,9 @@
 //     be joined the helper stays on ESP-NOW by itself.
 //
 // The board answers $Q (who is there?) with its report at once, and $R
-// (recalibrate) by zeroing its calibration.
+// (recalibrate) by zeroing its calibration. The board also sends $B,<id> when
+// a helper is tapped on its map: that helper blinks its status light for 3 s.
+// Helpers always listen for board broadcasts, by ESP-NOW and (when joined) UDP.
 //
 // Works on a plain ESP32 DevKit and on a Heltec WiFi LoRa 32 V3 (the
 // ESP32-S3 board; its OLED shows the same numbers; the LoRa radio is not used).
@@ -36,6 +38,39 @@
 
 static const uint8_t BCAST[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 static const uint32_t kCalMs = 15000, kWindowMs = 1000;
+
+// The status light. -1 = this board has none. Heltec V3 uses GPIO 35.
+#ifndef COMPANION_LED
+#define COMPANION_LED 2
+#endif
+#ifndef COMPANION_LED_ACTIVE
+#define COMPANION_LED_ACTIVE 1
+#endif
+static uint32_t s_blinkUntil = 0, s_blinkAt = 0;
+static bool     s_blinkOn = false;
+static void ledWrite(bool on) {
+#if COMPANION_LED >= 0
+  const bool hi = (on == (COMPANION_LED_ACTIVE != 0));
+  digitalWrite(COMPANION_LED, hi ? HIGH : LOW);
+#else
+  (void)on;
+#endif
+}
+static void blinkStart(uint32_t now) {
+  s_blinkUntil = now + 3000;
+  s_blinkAt = now + 100;
+  s_blinkOn = true;
+  ledWrite(true);
+}
+static void blinkTick(uint32_t now) {
+  if (!s_blinkUntil) return;
+  if ((int32_t)(now - s_blinkUntil) >= 0) {
+    s_blinkUntil = 0; s_blinkOn = false; ledWrite(false);
+  } else if ((int32_t)(now - s_blinkAt) >= 0) {
+    s_blinkOn = !s_blinkOn; ledWrite(s_blinkOn);
+    s_blinkAt = now + 100;
+  }
+}
 
 static uint16_t s_myId = 1;
 static char     s_ssid[33], s_pass[65];
@@ -146,6 +181,16 @@ static bool openUdp() {
   int one = 1;
   setsockopt(s_udp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   setsockopt(s_udp, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+  // Bind so the helper always hears the board's broadcast ($Q, $R, $B).
+  sockaddr_in a = {};
+  a.sin_family = AF_INET; a.sin_port = lwip_htons(SENSE_COMP_UDP_PORT); a.sin_addr.s_addr = INADDR_ANY;
+  if (lwip_bind(s_udp, (sockaddr*)&a, sizeof a) < 0) {
+    Serial.printf("# UDP port %u busy; cannot listen for the board\n", (unsigned)SENSE_COMP_UDP_PORT);
+    closeUdp();
+    return false;
+  }
+  int nb = 1;
+  lwip_ioctl(s_udp, FIONBIO, (void*)&nb);
   return true;
 }
 static void sendUdp(const char* line, int len) {
@@ -175,6 +220,14 @@ static void handleLine(const char* line, uint32_t now) {
   if (senseCompIsRecal(line)) {
     resetModel();
     Serial.println("# recalibrating: keep the room still");
+    return;
+  }
+  uint16_t blinkId = 0;
+  if (senseCompParseBlink(line, blinkId)) {
+    if (blinkId == 0 || blinkId == s_myId) {
+      blinkStart(now);
+      Serial.println("# blink: here I am");
+    }
     return;
   }
   SenseCompNode n = {};
@@ -347,6 +400,10 @@ void setup() {
   uint8_t m[6] = {}; esp_wifi_get_mac(WIFI_IF_STA, m);
   s_myId = (uint16_t)((m[4] << 8) | m[5]); if (!s_myId) s_myId = 1;
 
+#if COMPANION_LED >= 0
+  pinMode(COMPANION_LED, OUTPUT);
+  ledWrite(false);
+#endif
   if (s_ssid[0]) beginJoin();
   else parkChannel();
   startEspNow();
@@ -371,6 +428,8 @@ void loop() {
   const uint32_t now = millis();
   consoleTick();
 
+  blinkTick(now);
+
   // WiFi state: the join attempt, a joined link, or the ESP-NOW fallback.
   if (s_joining) {
     if (WiFi.status() == WL_CONNECTED) onJoined();
@@ -391,6 +450,18 @@ void loop() {
     lastPing = now;
     static const uint8_t ping = 'P';
     esp_now_send(BCAST, &ping, 1);
+  }
+
+  // Always listen for the board's broadcasts on UDP too when joined.
+  if (s_joined && s_udp >= 0) {
+    char buf[96];
+    for (int k = 0; k < 8; k++) {
+      const int n = lwip_recvfrom(s_udp, buf, sizeof buf - 1, 0, nullptr, nullptr);
+      if (n <= 0) break;
+      buf[n] = 0;
+      char* nl = strpbrk(buf, "\r\n"); if (nl) *nl = 0;
+      handleLine(buf, now);
+    }
   }
 
   // The radio's frames into the model.

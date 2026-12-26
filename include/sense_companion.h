@@ -25,6 +25,7 @@
 //     rssi  dBm                      rate   CSI readings a second
 //   $Q,<id>   board -> helpers: "who is there?" (a helper answers at once)
 //   $R,<id>   board -> helpers: recalibrate (keep the room still)
+//   $B,<id>   board -> helpers: blink the status light (0000 = every helper)
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -100,19 +101,38 @@ static inline int senseCompFormatHello(char* b, size_t n, uint16_t id) {
 static inline int senseCompFormatRecal(char* b, size_t n, uint16_t id) {
   return snprintf(b, n, "$R,%04X", (unsigned)(id & 0xFFFF));
 }
+static inline int senseCompFormatBlink(char* b, size_t n, uint16_t id) {
+  return snprintf(b, n, "$B,%04X", (unsigned)(id & 0xFFFF));
+}
 static inline bool senseCompIsHello(const char* line) {
   return line && line[0] == '$' && line[1] == 'Q';
 }
 static inline bool senseCompIsRecal(const char* line) {
   return line && line[0] == '$' && line[1] == 'R';
 }
+static inline bool senseCompIsBlink(const char* line) {
+  return line && line[0] == '$' && line[1] == 'B';
+}
+// Fills the target id: 0000 means every helper.
+static inline bool senseCompParseBlink(const char* line, uint16_t& id) {
+  if (!line || line[0] != '$' || line[1] != 'B' || line[2] != ',') return false;
+  const char* p = line + 3;
+  char* end;
+  const long v = strtol(p, &end, 16);
+  if (end == p || v < 0 || v > 0xFFFF) return false;
+  id = (uint16_t)v;
+  return true;
+}
 
 #if defined(SENSE_CYD_APP)
 // ---- Settings (src/sense_cyd/sense_companion_set.cpp): NVS, survives a restart ----
 bool senseCompMode();                        // false = standard mode (default), true = companion
 void senseCompSetMode(bool on);
-// The rough layout: a helper's place on the map, 0..255 across and 0..255 down
-// (0 = left/top). False when the user has not placed it yet.
+// The rough layout: a marker's place on the map, 0..255 across and 0..255 down
+// (0 = left/top). False when the user has not placed it yet. The same table
+// holds helpers and the two fixed markers below.
+#define SENSE_COMP_ID_CYD    0xFFFE   // the board itself on the map
+#define SENSE_COMP_ID_ROUTER 0xFFFD   // the WiFi router (when the board is on a network)
 bool senseCompPlace(uint16_t id, uint8_t& x, uint8_t& y);
 void senseCompSetPlace(uint16_t id, uint8_t x, uint8_t y);
 
@@ -124,6 +144,7 @@ void     senseCompStop();
 void     senseCompTick();                    // every loop pass while running
 bool     senseCompRunning();
 void     senseCompCommand(const char* cmd);  // "cal" = recalibrate every helper
+void     senseCompBlink(uint16_t id);        // blink one helper's status light (0000 = all)
 uint8_t  senseCompNodeCount();               // helpers heard since the start
 bool     senseCompNode(uint8_t i, SenseCompNode& out);         // i < count; fills online
 uint8_t  senseCompLink();                    // 0 = ESP-NOW only, 1 = joined WiFi (UDP)

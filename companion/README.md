@@ -55,9 +55,10 @@ port (USB CDC on boot).
 - **With a WiFi network (stronger):** run `join <ssid> <pass>` on each
   helper's serial console (115200). The helper joins that network, adds the
   router's traffic to its model, and also sends its report by UDP broadcast
-  on port 42123. The board in companion mode joins its own saved network and
-  listens on the same port. If the network does not answer within 10 s, the
-  helper falls back to ESP-NOW by itself.
+  on port 42123. The helper always listens on that UDP port too, so it hears
+  the board's `$Q`, `$R` and `$B` broadcasts. The board in companion mode
+  joins its own saved network and listens on the same port. If the network
+  does not answer within 10 s, the helper falls back to ESP-NOW by itself.
 
 ## Serial console (115200)
 
@@ -80,6 +81,7 @@ Every second the helper prints a line for the bench:
 $C,<id>,<score>,<state>,<cal>,<rel>,<rssi>,<rate>   helper -> board, twice a second
 $Q,<id>                                             board -> helpers: who is there?
 $R,<id>                                             board -> helpers: recalibrate
+$B,<id>                                             board -> helpers: blink status light (0000 = all)
 ```
 
 ## Bench check
@@ -90,8 +92,10 @@ $R,<id>                                             board -> helpers: recalibrat
 3. Walk near a helper: its `score` climbs and its `state` goes to 4 (MOTION).
 4. On the board: open HUMAN SENSING and tap the top-left `[STD]` chip. It
    changes to `[CMP]` and the companion screen appears. Helpers show up as
-   `H1`, `H2`, ... Tap a helper, then tap where it sits on the room map. The
-   heat blobs grow near whichever helper sees movement.
+   `H1`, `H2`, ... Tap a helper to make its status light blink for 3 s, then
+   tap where it sits on the room map. You can also place the `CYD` marker, and
+   the `ROUTER` marker when the board is on a WiFi network: tap the marker,
+   then tap its place. The heat blobs grow near whichever helper sees movement.
 5. Tap `[CMP]` to go back to standard mode. The mode is saved across a
    restart.
 
