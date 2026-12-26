@@ -206,6 +206,7 @@ static bool     s_wakeOnAlert  = true;
 static bool     s_quietTrack   = true;
 static bool     s_privacy      = false;
 static bool     s_sensing      = false;
+static bool     s_senseReopen  = false;
 static uint8_t  s_sensePage    = 0;
 static bool     s_extScreen    = false;
 struct __attribute__((packed)) RunEntry { uint16_t boot, minutes; };
@@ -331,6 +332,7 @@ bool     wakeOnAlert()      { return s_wakeOnAlert; }
 bool     quietTrackers()    { return s_quietTrack; }
 bool     privacyMode()      { return s_privacy; }
 bool     sensing()          { return s_sensing; }
+bool     senseReopen()      { return s_senseReopen; }
 uint8_t  sensePage()        { return s_sensePage; }
 bool     extScreen()        { return s_extScreen; }
 bool     watchPlus()        { return s_watchPlus; }
@@ -431,6 +433,10 @@ void togglePrivacyMode() {
 void setSensing(bool on) {
     s_sensing = on;
     s_prefs.putBool("sensing", s_sensing);
+}
+void setSenseReopen(bool on) {
+    s_senseReopen = on;
+    s_prefs.putBool("senseRe", s_senseReopen);
 }
 void setSensePage(uint8_t p) {
     if (p == s_sensePage) return;
@@ -754,6 +760,7 @@ void load() {
     s_quietTrack   = s_prefs.getBool("qTrack", true);
     s_privacy      = s_prefs.getBool("privacy", false);
     s_sensing      = s_prefs.getBool("sensing", false);
+    s_senseReopen  = s_prefs.getBool("senseRe", false);
     s_sensePage    = s_prefs.getUChar("sensePg", 0);
     s_extScreen    = s_prefs.getBool("extscr", false);
     if (s_prefs.getBytesLength("runs") == sizeof s_runs) s_prefs.getBytes("runs", s_runs, sizeof s_runs);

@@ -343,6 +343,11 @@ namespace Settings {
     // switched off there boots back into it.
     bool       sensing();
     void       setSensing(bool on);
+    // Set just before the restart that opens HUMAN SENSING without Bluetooth
+    // (#175): the next boot opens the screen again, once. Cleared at every
+    // boot, so a power-on always lands on the main console.
+    bool       senseReopen();
+    void       setSenseReopen(bool on);
     // Which HUMAN SENSING page was showing (0 SENSING .. 3 VITALS), so a
     // restart comes back to it. Saved when the page is turned.
     uint8_t    sensePage();

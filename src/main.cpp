@@ -52,7 +52,7 @@
 // Bluetooth stack up: about 9 KB is left in one piece, the spectrum buffer
 // fails and the join is refused (issue #175, 2026-11-30). There, HUMAN
 // SENSING runs on a boot without Bluetooth: opening the screen restarts into
-// it (Settings::sensing() brings the screen back), and leaving restarts with
+// it (Settings::senseReopen() brings the screen back once), and leaving restarts with
 // Bluetooth on again. Never torn down live: a NimBLE re-init that fails for
 // want of heap aborts. After PR #154's Ragnar link, which does the same.
 // Not on the Tab5 (its Bluetooth is the C6's), and not in the web emulator,
@@ -66,6 +66,9 @@
 // 18 KB, sensing's own buffers 15 KB of what the join needs). Leaving may
 // still restart, only when the join left the heap in pieces (the stop branch
 // in loop()). Not the 3.5", whose frame buffer is already half a screen.
+// Set at boot from Settings::senseReopen(): true only on the boot after that
+// restart, never on a power-on, so the board always starts on the main console.
+static bool s_senseReopenBoot = false;
 #if defined(ARDUINO_ARCH_ESP32) && !defined(TAB5)
 #define SENSE_NO_BLE 1
 #include "sense_arena.h"
@@ -7577,11 +7580,18 @@ void setup() {
         Serial.printf("[boot] %s\n", g_bootRadioLine);
     }
 #endif
-#if defined(SENSE_CYD_APP) && SENSE_NO_BLE
-    if (Settings::sensing() && senseNeedsNoBle()) {
+#if defined(SENSE_CYD_APP)
+    // Every power-on lands on the main console: HUMAN SENSING never opens by
+    // itself unless this boot came from the restart that gives it the heap.
+    s_senseReopenBoot = Settings::senseReopen();
+    Settings::setSenseReopen(false);
+    if (!s_senseReopenBoot && Settings::sensing()) Settings::setSensing(false);
+#if SENSE_NO_BLE
+    if (s_senseReopenBoot && Settings::sensing() && senseNeedsNoBle()) {
         s_senseNoBleBoot = true;
         DetectionEngine::skipBleThisBoot();
     }
+#endif
 #endif
     engine.init();
 #if defined(TAB5)
@@ -9495,6 +9505,7 @@ void loop() {
             // gone (#175): remember the screen and restart without it.
             if (!s_senseNoBleBoot && senseNeedsNoBle() && DetectionEngine::bleUp()) {
                 Settings::setSensing(true);
+                Settings::setSenseReopen(true);
                 senseRestart("without Bluetooth: HUMAN SENSING needs the heap");
             }
 #endif
@@ -10382,8 +10393,9 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
                 // walkthrough, which has a screen of its own to finish.
                 else if (OtaCore::availableVersion()[0] && !Security::locked()) enterSysProps();
 #if defined(SENSE_CYD_APP)
-                // Switched off with HUMAN SENSING up: straight back to it.
-                else if (Settings::sensing() && !Security::locked()) enterSensing();
+                // Always boot to the main console. Only the restart that gives
+                // HUMAN SENSING the heap (#175) returns to the screen.
+                else if (s_senseReopenBoot && Settings::sensing() && !Security::locked()) enterSensing();
 #endif
                 else if (Settings::deskWanted())  enterDesk();   // switched off on the desk: back to it
                 else                              enterClear();
