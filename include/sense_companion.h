@@ -148,6 +148,12 @@ void     senseCompCommand(const char* cmd);  // "cal" = recalibrate every helper
 void     senseCompBlink(uint16_t id);        // blink one helper's status light (0000 = all)
 uint8_t  senseCompNodeCount();               // helpers heard since the start
 bool     senseCompNode(uint8_t i, SenseCompNode& out);         // i < count; fills online
+// The board's own radio as read by companion mode: true while it senses on the
+// shared channel. Fills score/state/cal/rel/rssi/rate; online is true.
+bool     senseCompSelf(SenseCompNode& out);
+uint8_t  senseCompSelfHistory(uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap);
+// The name of the WiFi network the board is joined to (the router's label).
+bool     senseCompSsid(char* out, size_t cap);
 // Helper i's own recent history, oldest sample first: motion score (0-100)
 // and signal (dBm). Returns the number of samples written (<= cap).
 uint8_t  senseCompNodeHistory(uint8_t i, uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap);

@@ -9659,14 +9659,13 @@ void loop() {
                 senseRestart("to put the heap back in one piece");
         }
 #endif
-        senseCydTick();
-        SenseStore::tick(now);
 #if SENSE_NO_BLE
         // Companion mode talks to the helpers over ESP-NOW, which needs the
         // WiFi radio fully awake. Bluetooth is not used there and blocks that
         // (ESP-IDF forces modem sleep while Bluetooth is up), so switch to
         // companion mode on a boot without Bluetooth, as standard sensing
-        // does on a board that needs the heap (#175).
+        // does on a board that needs the heap (#175). Before senseCydTick(),
+        // so the companion engine never starts while Bluetooth is up.
         if (state == AppState::SENSING && senseCompMode() && !s_senseNoBleBoot &&
             DetectionEngine::bleUp()) {
             Settings::setSensing(true);
@@ -9674,6 +9673,8 @@ void loop() {
             senseRestart("without Bluetooth: companion mode needs ESP-NOW");
         }
 #endif
+        senseCydTick();
+        SenseStore::tick(now);
     }
 #endif
 #if defined(CYD_GPS)

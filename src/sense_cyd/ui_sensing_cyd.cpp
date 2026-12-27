@@ -648,7 +648,8 @@ void compSpark(TFT_eSPI& t, int x, int y, int w, int h, const uint8_t* v, uint8_
         px = qx; py = qy;
     }
 }
-void drawCompCard(TFT_eSPI& t, int x, int y, int w, int h, uint8_t idx, const SenseCompNode& n) {
+void drawCompCard(TFT_eSPI& t, int x, int y, int w, int h, const char* title,
+                  const uint8_t* hs, const int8_t* hr, uint8_t nh, const SenseCompNode& n) {
     const uint16_t dim = mixc(Theme::BG, Theme::WHITE, 110);
     const uint16_t stCol = !n.online ? mixc(Theme::BG, Theme::WHITE, 90)
         : n.state == SENSE_STATE_MOTION ? Theme::VAPOR_PINK
@@ -657,13 +658,9 @@ void drawCompCard(TFT_eSPI& t, int x, int y, int w, int h, uint8_t idx, const Se
         : Theme::GREEN;
     t.fillRect(x, y, w, h, mixc(Theme::BG, Theme::PURPLE, 16));
     t.drawRect(x, y, w, h, n.online ? mixc(Theme::BG, Theme::CYAN, 110) : mixc(Theme::BG, Theme::WHITE, 45));
-    char b[48];
-    snprintf(b, sizeof b, "H%u %04X%s", (unsigned)(idx + 1), (unsigned)n.id, n.online ? "" : " OFFLINE");
-    textT(t, x + 4, y + 3, b, n.online ? Theme::WHITE : dim, 1);
+    textT(t, x + 4, y + 3, title, n.online ? Theme::WHITE : dim, 1);
     textT(t, x + w - 4, y + 3, compStateName(n.state), stCol, 1, 2);
-    uint8_t hs[SENSE_COMP_HIST], rv[SENSE_COMP_HIST];
-    int8_t hr[SENSE_COMP_HIST];
-    const uint8_t nh = senseCompNodeHistory(idx, hs, hr, SENSE_COMP_HIST);
+    uint8_t rv[SENSE_COMP_HIST];
     int hiScore = 0, loR = -127, hiR = 0;
     for (uint8_t k = 0; k < nh; k++) {
         if (hs[k] > hiScore) hiScore = hs[k];
@@ -701,33 +698,52 @@ void companionListScreen(TFT_eSPI& t, uint32_t now) {
     const int listTop = M.y + 16, stripY = M.y + M.h - 12;
     int perPage = (stripY - listTop + COMP_CARD_GAP) / (COMP_CARD_H + COMP_CARD_GAP);
     if (perPage < 1) perPage = 1;
-    const int maxTop = count > perPage ? count - perPage : 0;
+    // The board itself is a node too: its card comes first.
+    SenseCompNode self = {};
+    const bool selfOn = senseCompSelf(self);
+    const int total = (int)count + (selfOn ? 1 : 0);
+    const int maxTop = total > perPage ? total - perPage : 0;
     if (s_compTop > maxTop) s_compTop = (uint8_t)maxTop;
     char hd[48];
-    if (count) {
-        const int last = s_compTop + (count - s_compTop < perPage ? count - s_compTop : perPage);
-        snprintf(hd, sizeof hd, "HELPERS %u  SHOW %u-%d", (unsigned)count, (unsigned)(s_compTop + 1), last);
+    if (total) {
+        const int last = s_compTop + (total - s_compTop < perPage ? total - s_compTop : perPage);
+        snprintf(hd, sizeof hd, "NODES %u  SHOW %u-%d", (unsigned)total, (unsigned)(s_compTop + 1), last);
     } else {
-        snprintf(hd, sizeof hd, "NO HELPERS HEARD YET");
+        snprintf(hd, sizeof hd, "NO NODES HEARD YET");
     }
     textT(t, M.x + 4, M.y + 4, hd, Theme::CYAN, 1);
-    if (count > perPage) textT(t, M.x + M.w - 4, M.y + 4, "DRAG TO SCROLL", mixc(Theme::BG, Theme::WHITE, 140), 1, 2);
-    if (!count) {
+    if (total > perPage) textT(t, M.x + M.w - 4, M.y + 4, "DRAG TO SCROLL", mixc(Theme::BG, Theme::WHITE, 140), 1, 2);
+    if (!total) {
         textT(t, M.x + M.w / 2, listTop + (stripY - listTop) / 2 - 8, "FLASH companion/ FIRMWARE ON HELPERS",
               mixc(Theme::BG, Theme::WHITE, 150), 1, 1);
         textT(t, M.x + M.w / 2, listTop + (stripY - listTop) / 2 + 6, "no network needed: ESP-NOW channel 6",
               mixc(Theme::BG, Theme::WHITE, 110), 1, 1);
     } else {
         for (int row = 0; row < perPage; row++) {
-            const uint8_t i = (uint8_t)(s_compTop + row);
-            if (i >= count) break;
-            drawCompCard(t, M.x + 4, listTop + row * (COMP_CARD_H + COMP_CARD_GAP), M.w - 8, COMP_CARD_H, i, nodes[i]);
+            const int j = s_compTop + row;
+            if (j >= total) break;
+            const int cy = listTop + row * (COMP_CARD_H + COMP_CARD_GAP);
+            uint8_t hs[SENSE_COMP_HIST];
+            int8_t hr[SENSE_COMP_HIST];
+            char title[24];
+            uint8_t nh;
+            if (selfOn && j == 0) {
+                snprintf(title, sizeof title, "CYD %04X", (unsigned)self.id);
+                nh = senseCompSelfHistory(hs, hr, SENSE_COMP_HIST);
+                drawCompCard(t, M.x + 4, cy, M.w - 8, COMP_CARD_H, title, hs, hr, nh, self);
+            } else {
+                const uint8_t i = (uint8_t)(j - (selfOn ? 1 : 0));
+                snprintf(title, sizeof title, "H%u %04X%s", (unsigned)(i + 1), (unsigned)nodes[i].id,
+                         nodes[i].online ? "" : " OFFLINE");
+                nh = senseCompNodeHistory(i, hs, hr, SENSE_COMP_HIST);
+                drawCompCard(t, M.x + 4, cy, M.w - 8, COMP_CARD_H, title, hs, hr, nh, nodes[i]);
+            }
         }
     }
     t.fillRect(M.x, stripY, M.w, 12, mixc(Theme::BG, Theme::BLACK, 140));
     char ln[48];
     snprintf(ln, sizeof ln, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
-             (unsigned)count, count == 1 ? "" : "s");
+             (unsigned)total, total == 1 ? "" : "s");
     textT(t, M.x + 4, stripY + 2, ln, Theme::CYAN, 1);
     drawCompToggle(t, M, 1);
     t.drawRect(M.x, M.y, M.w, M.h, Theme::PURPLE);
@@ -745,24 +761,77 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
     companionNodes(nodes, count);
     float ux[SENSE_COMP_MAX_NODES], uy[SENSE_COMP_MAX_NODES];
     for (uint8_t i = 0; i < count; i++) nodeUnit(i, count, nodes[i].id, ux[i], uy[i]);
+    // The board's own reading: the same motion model on the frames its radio hears.
+    SenseCompNode self = {};
+    const bool selfOn = senseCompSelf(self);
+    float cx, cy; markerUnit(SENSE_COMP_ID_CYD, 0.50f, 0.88f, cx, cy);
 
-    // The heat map: how much movement each cell could see, summed over the
-    // online helpers with a soft falloff around each one.
+    // The heat map: estimate where the moving object likely is from how the
+    // nodes respond. Each node that sees motion pushes the estimate toward its
+    // own place, more strongly when its score is high and its reading is
+    // reliable. The spread of those places around the estimate sets the width
+    // of the hot area: nodes that agree give a tight spot, nodes that disagree
+    // give a wide one. A node that sees nothing pushes nothing.
+    struct HSrc { float x, y, w, c, q; };
+    HSrc hs[SENSE_COMP_MAX_NODES + 1];
+    int nh = 0;
+    for (uint8_t i = 0; i < count; i++) {
+        const SenseCompNode& n = nodes[i];
+        if (!n.online || n.state == SENSE_STATE_CAL) continue;
+        const float w = n.score / 100.0f;
+        if (w < 0.05f) continue;
+        float q = n.rel / 60.0f;
+        q = q < 0.25f ? 0.25f : (q > 1.0f ? 1.0f : q);
+        hs[nh].x = ux[i]; hs[nh].y = uy[i]; hs[nh].w = w; hs[nh].c = w * w * q; hs[nh].q = q; nh++;
+    }
+    if (selfOn && self.state != SENSE_STATE_CAL) {
+        const float w = self.score / 100.0f;
+        if (w >= 0.05f) {
+            float q = self.rel / 60.0f;
+            q = q < 0.25f ? 0.25f : (q > 1.0f ? 1.0f : q);
+            hs[nh].x = cx; hs[nh].y = cy; hs[nh].w = w; hs[nh].c = w * w * q; hs[nh].q = q; nh++;
+        }
+    }
+    float estX = 0, estY = 0, sumC = 0, sumW = 0, sumQ = 0;
+    for (int k = 0; k < nh; k++) {
+        estX += hs[k].x * hs[k].c; estY += hs[k].y * hs[k].c;
+        sumC += hs[k].c; sumW += hs[k].w; sumQ += hs[k].c * hs[k].q;
+    }
+    // Uncertainty sets the blob size. More spread between the nodes and
+    // weaker readings make sigma larger, so the hot area gets bigger. The
+    // peak gets lower as the blob spreads, so the heat still looks like a
+    // heat map: a tight hot spot is bright, a wide uncertain one is dimmer.
+    float heatAmp = 0, heatSig = 0.20f;
+    if (sumC > 0) {
+        estX /= sumC; estY /= sumC;
+        float var = 0;
+        for (int k = 0; k < nh; k++) {
+            const float dx = hs[k].x - estX, dy = hs[k].y - estY;
+            var += hs[k].c * (dx * dx + dy * dy);
+        }
+        var /= sumC;
+        const float qAvg = sumQ / sumC;
+        heatSig = 0.14f + 0.9f * sqrtf(var) + 0.10f * (1.0f - qAvg);
+        if (heatSig < 0.14f) heatSig = 0.14f;
+        if (heatSig > 0.45f) heatSig = 0.45f;
+        heatAmp = sumW > 1.0f ? 1.0f : sumW;
+        heatAmp *= 0.20f / heatSig;   // wider blob, lower peak
+        if (heatAmp > 1.0f) heatAmp = 1.0f;
+    }
     const int CS = 8, cols = M.w / CS, rows = M.h / CS;
     const int ox = M.x + (M.w - cols * CS) / 2, oy = M.y + (M.h - rows * CS) / 2;
-    for (int r = 0; r < rows; r++) {
+    const float inv2s2 = 1.0f / (2.0f * heatSig * heatSig);
+    float rad = 2.6f * heatSig;
+    if (rad < 0.40f) rad = 0.40f;
+    if (rad > 0.90f) rad = 0.90f;
+    const float maxD2 = rad * rad;
+    for (int r = 0; r < rows && heatAmp > 0; r++) {
         for (int c = 0; c < cols; c++) {
             const float u = (c + 0.5f) / cols, v = (r + 0.5f) / rows;
-            float heat = 0;
-            for (uint8_t i = 0; i < count; i++) {
-                if (!nodes[i].online || nodes[i].state == SENSE_STATE_CAL) continue;
-                const float w = nodes[i].score / 100.0f;
-                if (w < 0.05f) continue;
-                const float dx = u - ux[i], dy = v - uy[i];
-                const float d2 = dx * dx + dy * dy;
-                if (d2 > 0.36f) continue;
-                heat += w * expf(-d2 / (2.0f * 0.20f * 0.20f));
-            }
+            const float dx = u - estX, dy = v - estY;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 > maxD2) continue;
+            float heat = heatAmp * expf(-d2 * inv2s2);
             if (heat > 0.05f) {
                 if (heat > 1.0f) heat = 1.0f;
                 t.fillRect(ox + c * CS, oy + r * CS, CS, CS, heatColor(heat));
@@ -790,17 +859,35 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
         char lb[8]; snprintf(lb, sizeof lb, "H%u", (unsigned)(i + 1));
         textT(t, px + 8, py - 4, lb, n.online ? Theme::WHITE : mixc(Theme::BG, Theme::WHITE, 110), 1);
     }
-    // The board itself, and the router when the board is on a WiFi network.
+    // The board itself (its own score the same way a helper's is), and the
+    // router when the board is on a WiFi network.
     const uint8_t SEL_CYD = SENSE_COMP_MAX_NODES + 1, SEL_ROUTER = SENSE_COMP_MAX_NODES + 2;
+    if (selfOn) {
+        anyOnline = true;
+        if (self.score > hotScore) { hotScore = self.score; hottest = 0xFF; }
+    }
     {
-        float cx, cy; markerUnit(SENSE_COMP_ID_CYD, 0.50f, 0.88f, cx, cy);
+        uint16_t ccol = Theme::CYAN;
+        if (selfOn) {
+            ccol = self.state == SENSE_STATE_MOTION ? Theme::VAPOR_PINK
+                 : self.state == SENSE_STATE_POSSIBLE ? Theme::AMBER
+                 : (self.state == SENSE_STATE_CAL || self.state == SENSE_STATE_LOWDATA) ? mixc(Theme::BG, Theme::CYAN, 170)
+                 : Theme::GREEN;
+        }
+        char clb[12];
+        if (selfOn) snprintf(clb, sizeof clb, "CYD %u", (unsigned)self.score);
+        else snprintf(clb, sizeof clb, "CYD");
         const int px = M.x + (int)(cx * (M.w - 1)), py = M.y + (int)(cy * (M.h - 1));
-        drawMapMarker(t, px, py, Theme::CYAN, "CYD", s_selNode == SEL_CYD);
+        drawMapMarker(t, px, py, ccol, clb, s_selNode == SEL_CYD);
     }
     if (senseCompLink() == 1) {
         float rx, ry; markerUnit(SENSE_COMP_ID_ROUTER, 0.50f, 0.14f, rx, ry);
         const int px = M.x + (int)(rx * (M.w - 1)), py = M.y + (int)(ry * (M.h - 1));
-        drawMapMarker(t, px, py, Theme::AMBER, "ROUTER", s_selNode == SEL_ROUTER);
+        // The router wears the name of the network it is: the WiFi SSID.
+        char rb[20];
+        if (!senseCompSsid(rb, sizeof rb)) snprintf(rb, sizeof rb, "ROUTER");
+        if (strlen(rb) > 12) { rb[12] = 0; }
+        drawMapMarker(t, px, py, Theme::AMBER, rb, s_selNode == SEL_ROUTER);
     }
     // The strip along the bottom of the map: the link, and the hottest helper
     // or the search for helpers.
@@ -808,18 +895,25 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
     t.fillRect(M.x, sy, M.w, 12, mixc(Theme::BG, Theme::BLACK, 140));
     const ToggleRect tog = compToggleGeom(M);
     char line[80];
-    if (!count) {
+    if (!count && !selfOn) {
         snprintf(line, sizeof line, "SEARCHING FOR COMPANIONS%.*s", (int)((now / 400) % 4), "...");
         textT(t, M.x + 4, sy + 2, line, Theme::CYAN, 1);
     } else {
-        snprintf(line, sizeof line, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
-                 (unsigned)count, count == 1 ? "" : "s");
+        if (count) snprintf(line, sizeof line, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
+                             (unsigned)count, count == 1 ? "" : "s");
+        else snprintf(line, sizeof line, "%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW");
         textT(t, M.x + 4, sy + 2, line, Theme::CYAN, 1);
         char st[24]; uint16_t sc = Theme::AMBER;
+        const bool nearCyd = hottest == 0xFF;
         if (!anyOnline) { snprintf(st, sizeof st, "NO HELPERS ONLINE"); }
-        else if (hotScore >= 28) { snprintf(st, sizeof st, "MOTION NEAR H%u", (unsigned)(hottest + 1)); sc = Theme::VAPOR_PINK; }
-        else if (hotScore >= 12) { snprintf(st, sizeof st, "MOVE NEAR H%u", (unsigned)(hottest + 1)); }
-        else { snprintf(st, sizeof st, "ROOM STILL"); sc = Theme::GREEN; }
+        else if (hotScore >= 28) {
+            if (nearCyd) snprintf(st, sizeof st, "MOTION NEAR CYD");
+            else snprintf(st, sizeof st, "MOTION NEAR H%u", (unsigned)(hottest + 1));
+            sc = Theme::VAPOR_PINK;
+        } else if (hotScore >= 12) {
+            if (nearCyd) snprintf(st, sizeof st, "MOVE NEAR CYD");
+            else snprintf(st, sizeof st, "MOVE NEAR H%u", (unsigned)(hottest + 1));
+        } else { snprintf(st, sizeof st, "ROOM STILL"); sc = Theme::GREEN; }
         const int lw = (int)strlen(st) * 6;
         const int stx = tog.x - 4 - lw;
         if (stx > M.x + 4 + (int)strlen(line) * 6 + 4) textT(t, stx, sy + 2, st, sc, 1);
@@ -925,7 +1019,8 @@ void companionListDrag(int dy, int screenW, int screenH) {
     const int listTop = M.y + 16, stripY = M.y + M.h - 12;
     int perPage = (stripY - listTop + COMP_CARD_GAP) / (COMP_CARD_H + COMP_CARD_GAP);
     if (perPage < 1) perPage = 1;
-    const int count = (int)senseCompNodeCount();
+    SenseCompNode self = {};
+    const int count = (int)senseCompNodeCount() + (senseCompSelf(self) ? 1 : 0);
     const int maxTop = count > perPage ? count - perPage : 0;
     s_compDrag += dy;
     while (s_compDrag >= 28 && s_compTop > 0) { s_compTop--; s_compDrag -= 28; }

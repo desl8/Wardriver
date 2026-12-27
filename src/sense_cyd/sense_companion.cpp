@@ -22,6 +22,7 @@
 #include <string.h>
 #include "sense_companion.h"
 #include "detection.h"
+#include "csi_motion_model.h"
 
 static const uint8_t BCAST[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
@@ -47,6 +48,25 @@ static uint8_t       s_histScore[SENSE_COMP_MAX_NODES][SENSE_COMP_HIST];
 static int8_t        s_histRssi[SENSE_COMP_MAX_NODES][SENSE_COMP_HIST];
 static uint8_t       s_histN[SENSE_COMP_MAX_NODES], s_histHead[SENSE_COMP_MAX_NODES];
 static uint32_t      s_histAt[SENSE_COMP_MAX_NODES];
+
+// ---- The board's own radio as a source for the map ---------------------------
+// In companion mode the board's own WiFi radio runs the same motion model on
+// the frames it hears on the shared channel (helpers' pings, their reports and
+// any other traffic there). Its score draws heat around the CYD marker.
+static CsiMotionModel s_selfModel;
+static const uint8_t SELF_QN = 16;
+struct SelfSample { uint16_t len; int8_t rssi; bool fwi; uint32_t at; int8_t iq[128]; };
+static SelfSample s_selfQ[SELF_QN];
+static volatile uint8_t s_selfWr = 0, s_selfRd = 0;
+static volatile uint32_t s_selfAcc = 0, s_selfDrop = 0;
+static bool     s_selfOn = false;
+static uint8_t  s_selfHistScore[SENSE_COMP_HIST], s_selfHistRssi[SENSE_COMP_HIST];
+static uint8_t  s_selfHistHead = 0, s_selfHistN = 0;
+static uint8_t  s_selfScore = 0, s_selfState = SENSE_STATE_CAL, s_selfCal = 0, s_selfRel = 0;
+static uint8_t  s_selfMotionVotes = 0, s_selfStillVotes = 0;
+static int8_t   s_selfRssi = -127;
+static uint16_t s_selfRate = 0;
+static uint32_t s_selfFuseAt = 0;
 
 static void note(const char* fmt, ...) {
   char b[160];
@@ -79,7 +99,7 @@ static void addHelperPeer(const uint8_t* mac) {
   esp_now_peer_info_t p = {};
   memcpy(p.peer_addr, mac, 6);
   p.channel = 0; p.encrypt = false; p.ifidx = WIFI_IF_STA;
-  if (esp_now_add_peer(&p) == ESP_OK) { /* added once; EXIST is fine */ }
+  esp_now_add_peer(&p);   // added once; EXIST is fine
 }
 static void rememberMac(uint8_t i, const uint8_t* mac) {
   if (!mac || i >= SENSE_COMP_MAX_NODES) return;
@@ -87,6 +107,103 @@ static void rememberMac(uint8_t i, const uint8_t* mac) {
   memcpy(s_mac[i], mac, 6);
   addHelperPeer(mac);
 }
+static void IRAM_ATTR selfCsiCb(void* ctx, wifi_csi_info_t* info) {
+  (void)ctx;
+  if (!info || !info->buf || info->len < 16) return;
+  const uint8_t next = (uint8_t)((s_selfWr + 1) % SELF_QN);
+  if (next == s_selfRd) { s_selfDrop++; return; }
+  SelfSample& s = s_selfQ[s_selfWr];
+  s.len = info->len > 128 ? 128 : info->len;
+  s.rssi = info->rx_ctrl.rssi;
+  s.fwi = info->first_word_invalid;
+  s.at = millis();
+  memcpy(s.iq, info->buf, s.len);
+  s_selfWr = next;
+  s_selfAcc++;
+}
+static void selfReset() {
+  const uint32_t now = millis();
+  s_selfModel.reset(now, 15000, 1000);
+  s_selfWr = s_selfRd = 0;
+  s_selfAcc = s_selfDrop = 0;
+  s_selfScore = 0; s_selfState = SENSE_STATE_CAL; s_selfCal = 0; s_selfRel = 0;
+  s_selfMotionVotes = s_selfStillVotes = 0;
+  s_selfRssi = -127; s_selfRate = 0;
+  s_selfHistHead = 0; s_selfHistN = 0;
+  s_selfFuseAt = now;
+}
+static bool selfCsiStart() {
+  // Sniff the channel: a station that is not joined to an access point gets no
+  // CSI without promiscuous mode. ALL types: ESP-NOW frames (action frames)
+  // only come through the CSI callback with this mask on the ESP32.
+  wifi_promiscuous_filter_t f = {};
+  f.filter_mask = WIFI_PROMIS_FILTER_MASK_ALL;
+  esp_wifi_set_promiscuous_filter(&f);
+  esp_wifi_set_promiscuous(true);
+  wifi_csi_config_t c = {};
+  c.lltf_en = true; c.htltf_en = false; c.stbc_htltf2_en = false;
+  c.ltf_merge_en = false; c.channel_filter_en = false;
+  c.manu_scale = false; c.shift = 0;
+  if (esp_wifi_set_csi_rx_cb(selfCsiCb, nullptr) != ESP_OK) return false;
+  if (esp_wifi_set_csi_config(&c) != ESP_OK) return false;
+  if (esp_wifi_set_csi(true) != ESP_OK) return false;
+  return true;
+}
+static void selfCsiStop() {
+  esp_wifi_set_csi(false);
+  esp_wifi_set_csi_rx_cb(nullptr, nullptr);
+  esp_wifi_set_promiscuous(false);
+}
+static void selfBegin() {
+  selfReset();
+  s_selfOn = true;
+  if (!selfCsiStart()) note("own sensing: CSI did not start");
+}
+static void selfEnd() {
+  if (!s_selfOn) return;
+  s_selfOn = false;
+  selfCsiStop();
+}
+static void selfFuse(uint32_t now) {
+  CsiMotionModel& m = s_selfModel;
+  m.tick(now, s_selfAcc, s_selfDrop);
+  s_selfRate = m.samplesPerSecond();
+  s_selfRssi = m.rssi();
+  if (!m.calibrated()) {
+    s_selfCal = m.calibrationPercent(now);
+    s_selfState = SENSE_STATE_CAL; s_selfRel = s_selfCal / 4; s_selfScore = 0;
+  } else if (m.reliability() < 25) {
+    s_selfCal = 100; s_selfState = SENSE_STATE_LOWDATA; s_selfRel = 0; s_selfScore = 0;
+  } else {
+    s_selfCal = 100;
+    s_selfRel = m.reliability();
+    s_selfScore = m.motionScore();
+    if (s_selfScore >= CsiMotionModel::kMotionThreshold) {
+      s_selfMotionVotes = s_selfMotionVotes < 5 ? s_selfMotionVotes + 1 : 5; s_selfStillVotes = 0;
+      s_selfState = s_selfMotionVotes >= 2 ? SENSE_STATE_MOTION : SENSE_STATE_POSSIBLE;
+    } else if (s_selfScore >= CsiMotionModel::kPossibleMotionThreshold) {
+      s_selfMotionVotes = s_selfStillVotes = 0; s_selfState = SENSE_STATE_POSSIBLE;
+    } else {
+      s_selfMotionVotes = 0; s_selfStillVotes = s_selfStillVotes < 3 ? s_selfStillVotes + 1 : 3;
+      if (s_selfStillVotes >= 2) s_selfState = SENSE_STATE_STILL;
+    }
+  }
+  s_selfHistScore[s_selfHistHead] = s_selfScore;
+  s_selfHistRssi[s_selfHistHead] = (uint8_t)(int8_t)s_selfRssi;
+  s_selfHistHead = (uint8_t)((s_selfHistHead + 1) % SENSE_COMP_HIST);
+  if (s_selfHistN < SENSE_COMP_HIST) s_selfHistN++;
+}
+static void selfTick(uint32_t now) {
+  if (!s_selfOn) return;
+  while (s_selfRd != s_selfWr) {
+    SelfSample& s = s_selfQ[s_selfRd];
+    s_selfModel.addSample(s.iq, s.len, s.rssi, s.at, s.fwi, CsiMotionModel::SampleEncoding::SIGNED_8_IMAG_REAL);
+    s_selfRd = (uint8_t)((s_selfRd + 1) % SELF_QN);
+  }
+  if ((uint32_t)(now - s_selfFuseAt) >= 1000) { s_selfFuseAt = now; selfFuse(now); }
+}
+static volatile bool s_pendPeer = false;
+static uint8_t s_pendMac[6];
 static void upsert(const SenseCompNode& n, uint32_t now, uint32_t fromIp, const uint8_t* mac) {
   if (!n.id || n.id == s_myId) return;
   int freeAt = -1;
@@ -136,6 +253,9 @@ static void onEspNow(const uint8_t* mac, const uint8_t* data, int len) {
   const uint8_t* src = mac;
 #endif
   if (!data || len <= 0) return;
+  if (src && !s_pendPeer && memcmp(s_pendMac, src, 6) != 0) {
+    memcpy(s_pendMac, src, 6); s_pendPeer = true;   // added in tick (not in this callback)
+  }
   char b[64];
   const int n = len < (int)sizeof b - 1 ? len : (int)sizeof b - 1;
   memcpy(b, data, (size_t)n); b[n] = 0;
@@ -160,6 +280,7 @@ static bool startEspNow() {
   if (!s_joined) {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(false, false);
+    WiFi.setSleep(false);   // no modem sleep: the radio must hear every ping
     esp_wifi_set_channel(SENSE_COMP_CHANNEL, WIFI_SECOND_CHAN_NONE);
     s_chan = SENSE_COMP_CHANNEL;
     s_link = 0;
@@ -198,8 +319,10 @@ static bool openUdp() {
 static void onJoined() {
   s_joined = true; s_link = 1;
   s_chan = (uint8_t)WiFi.channel();
+  WiFi.setSleep(false);
   openUdp();
   startEspNow();   // keep ESP-NOW too: helpers that are not on the network still get heard
+  selfReset();     // a new channel: the old calibration no longer applies
   note("joined \"%s\": channel %u, UDP port %u (helpers on the same network are stronger)",
        s_ssid, (unsigned)s_chan, (unsigned)SENSE_COMP_UDP_PORT);
 }
@@ -258,6 +381,36 @@ bool senseCompNode(uint8_t i, SenseCompNode& out) {
   return true;
 }
 
+uint8_t senseCompSelfHistory(uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap) {
+  if (!s_on || !s_selfOn) return 0;
+  uint8_t n = s_selfHistN;
+  if (n > cap) n = cap;
+  if (n > SENSE_COMP_HIST) n = SENSE_COMP_HIST;
+  for (uint8_t k = 0; k < n; k++) {
+    const uint8_t at = (uint8_t)((s_selfHistHead + SENSE_COMP_HIST - n + k) % SENSE_COMP_HIST);
+    scoreOut[k] = s_selfHistScore[at];
+    if (rssiOut) rssiOut[k] = (int8_t)s_selfHistRssi[at];
+  }
+  return n;
+}
+
+bool senseCompSsid(char* out, size_t cap) {
+  if (!out || !cap) return false;
+  out[0] = 0;
+  if (!s_on || !s_joined || !s_ssid[0]) return false;
+  strncpy(out, s_ssid, cap - 1); out[cap - 1] = 0;
+  return true;
+}
+
+bool senseCompSelf(SenseCompNode& out) {
+  if (!s_on || !s_selfOn) return false;
+  out = {};
+  out.id = s_myId;
+  out.score = s_selfScore; out.state = s_selfState; out.cal = s_selfCal; out.rel = s_selfRel;
+  out.rssi = s_selfRssi; out.rate = s_selfRate; out.online = true; out.lastSeen = millis();
+  return true;
+}
+
 uint8_t senseCompNodeHistory(uint8_t i, uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap) {
   if (i >= s_used) return 0;
   uint8_t n = s_histN[i];
@@ -311,6 +464,7 @@ void senseCompStart(const char* ssid, const char* pass) {
   // tick() joins it after 15 s only if no helper is heard here: a helper
   // that is heard over ESP-NOW keeps its link and the channel stays put.
   startEspNow();
+  selfBegin();
   if (s_ssid[0]) {
     s_retryAt = millis() + 15000;
     note("saved network \"%s\": ESP-NOW first, join tried in 15 s if no helper is heard", s_ssid);
@@ -319,6 +473,7 @@ void senseCompStart(const char* ssid, const char* pass) {
 
 void senseCompStop() {
   if (!s_on) return;
+  selfEnd();
   closeUdp();
   stopEspNow();
   WiFi.disconnect(false, false);
@@ -340,12 +495,14 @@ void senseCompTick() {
       WiFi.disconnect(false, false);
       note("the network did not answer; back to ESP-NOW");
       startEspNow();   // sets the shared channel again
+      selfReset();
       s_retryAt = now + 15000;
     }
   } else if (s_joined && WiFi.status() != WL_CONNECTED) {
     note("WiFi link lost; back to ESP-NOW");
     s_joined = false; closeUdp();
     startEspNow();
+    selfReset();
     s_retryAt = now + 15000;
   } else if (!s_joined && !s_wifiTried && s_ssid[0] && s_retryAt &&
              (int32_t)(now - s_retryAt) >= 0) {
@@ -377,6 +534,8 @@ void senseCompTick() {
     }
     if (s_used) s_pingIdx = (uint8_t)((s_pingIdx + (sent ? sent : 1)) % s_used);
   }
+  if (s_pendPeer) { s_pendPeer = false; addHelperPeer(s_pendMac); }
+  selfTick(now);
   // ESP-NOW reports (queued by the callback) and UDP reports (read here).
   while (s_rxRd != s_rxWr) {
     handleLine(s_rx[s_rxRd].s, now, 0, s_rx[s_rxRd].mac);

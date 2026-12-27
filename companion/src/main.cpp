@@ -162,13 +162,19 @@ static void fuse(uint32_t now) {
 }
 
 // ---- Peers heard (for the OLED / console) -------------------------------------
-struct Peer { uint16_t id; uint32_t lastAt; };
+struct Peer { uint16_t id; uint32_t lastAt; uint8_t mac[6]; };
 static Peer s_peers[8];
 
-static void notePeer(uint16_t id, uint32_t now) {
+static void notePeer(uint16_t id, uint32_t now, const uint8_t* mac = nullptr) {
   if (!id || id == s_myId) return;
-  for (uint8_t i = 0; i < 8; i++) if (s_peers[i].id == id) { s_peers[i].lastAt = now; return; }
-  for (uint8_t i = 0; i < 8; i++) if (!s_peers[i].id) { s_peers[i].id = id; s_peers[i].lastAt = now; return; }
+  for (uint8_t i = 0; i < 8; i++) if (s_peers[i].id == id) {
+    s_peers[i].lastAt = now; if (mac) memcpy(s_peers[i].mac, mac, 6); return;
+  }
+  for (uint8_t i = 0; i < 8; i++) if (!s_peers[i].id) {
+    s_peers[i].id = id; s_peers[i].lastAt = now;
+    if (mac) memcpy(s_peers[i].mac, mac, 6); else memset(s_peers[i].mac, 0, 6);
+    return;
+  }
 }
 static uint8_t peersOnline(uint32_t now) {
   uint8_t n = 0;
@@ -223,10 +229,10 @@ static void sendReport(uint32_t now) {
 }
 
 // A line heard from another helper or the board.
-static void handleLine(const char* line, uint32_t now) {
+static void handleLine(const char* line, uint32_t now, const uint8_t* mac) {
   if (senseCompIsHello(line)) {
     const uint16_t id = (uint16_t)strtol(line + 3, nullptr, 16);
-    notePeer(id, now);
+    notePeer(id, now, mac);
     sendReport(now);                 // "here I am" at once
     return;
   }
@@ -244,22 +250,22 @@ static void handleLine(const char* line, uint32_t now) {
     return;
   }
   SenseCompNode n = {};
-  if (senseCompParseReport(line, n)) notePeer(n.id, now);
+  if (senseCompParseReport(line, n)) notePeer(n.id, now, mac);
 }
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
 static void onEspNow(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-  (void)info;
+  const uint8_t* src = info ? info->src_addr : nullptr;
 #else
 static void onEspNow(const uint8_t* mac, const uint8_t* data, int len) {
-  (void)mac;
+  const uint8_t* src = mac;
 #endif
   if (!data || len <= 0) return;
   char b[64];
   const int n = len < (int)sizeof b - 1 ? len : (int)sizeof b - 1;
   memcpy(b, data, (size_t)n); b[n] = 0;
   char* nl = strpbrk(b, "\r\n"); if (nl) *nl = 0;
-  handleLine(b, millis());
+  handleLine(b, millis(), src);
 }
 
 static bool startEspNow() {
@@ -468,13 +474,32 @@ void loop() {
     beginJoin();
   }
 
-  // A ping to the broadcast address every 20 ms: the peers' radios measure
-  // the frames, and the traffic keeps the channel busy with our own path.
+  // A ping every 20 ms: the peers' radios measure the frames, and the traffic
+  // keeps the channel busy with our own path. Unicast to each peer heard
+  // recently: the board's own radio gets CSI from it for its heat map; a
+  // broadcast frame gives an unjoined station no CSI. Broadcast when alone.
   static uint32_t lastPing = 0;
+  static uint8_t pingIdx = 0;
   if (s_espNow && (uint32_t)(now - lastPing) >= 20) {
     lastPing = now;
     static const uint8_t ping = 'P';
-    esp_now_send(BCAST, &ping, 1);
+    uint8_t sent = 0;
+    for (uint8_t k = 0; k < 8 && sent < 4; k++) {
+      const uint8_t i = (uint8_t)((pingIdx + k) % 8);
+      const Peer& p = s_peers[i];
+      if (!p.id || (uint32_t)(now - p.lastAt) > SENSE_COMP_ONLINE_MS) continue;
+      if (!p.mac[0] && !p.mac[1] && !p.mac[2]) continue;
+      if (!esp_now_is_peer_exist(p.mac)) {
+        esp_now_peer_info_t pi = {};
+        memcpy(pi.peer_addr, p.mac, 6);
+        pi.channel = 0; pi.encrypt = false; pi.ifidx = WIFI_IF_STA;
+        if (esp_now_add_peer(&pi) != ESP_OK) continue;
+      }
+      esp_now_send(p.mac, &ping, 1);
+      sent++;
+    }
+    if (sent) pingIdx = (uint8_t)((pingIdx + sent) % 8);
+    else esp_now_send(BCAST, &ping, 1);
   }
 
   // Always listen for the board's broadcasts on UDP too when joined.
@@ -491,7 +516,7 @@ void loop() {
       if (buf[0] == '$' && (buf[1] == 'Q' || buf[1] == 'R' || buf[1] == 'B') &&
           from.sin_addr.s_addr && from.sin_addr.s_addr != (uint32_t)WiFi.localIP())
         s_boardIp = from.sin_addr.s_addr;
-      handleLine(buf, now);
+      handleLine(buf, now, nullptr);
     }
   }
 

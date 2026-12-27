@@ -216,6 +216,32 @@ bool senseCompNode(uint8_t i, SenseCompNode& out) {
     out.online = true; out.lastSeen = at;
     return true;
 }
+uint8_t senseCompSelfHistory(uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap) {
+    if (!senseCompMode()) return 0;
+    uint8_t n = cap < SENSE_COMP_HIST ? cap : SENSE_COMP_HIST;
+    for (uint8_t k = 0; k < n; k++) {
+        const float t = millis() / 800.0f + k * 0.4f;
+        scoreOut[k] = (uint8_t)(4 + 6 * fabsf(sinf(t)));
+        if (rssiOut) rssiOut[k] = (int8_t)(-50 + (int)(5 * sinf(t * 0.5f)));
+    }
+    return n;
+}
+bool senseCompSsid(char* out, size_t cap) {
+    if (!out || !cap) return false;
+    out[0] = 0;
+    return false;
+}
+bool senseCompSelf(SenseCompNode& out) {
+    if (!senseCompMode()) return false;
+    const uint32_t at = millis();
+    out = {};
+    out.id = SENSE_COMP_ID_CYD;
+    out.score = (uint8_t)(4 + 6 * fabsf(sinf(at / 900.0f)));
+    out.state = out.score >= 28 ? SENSE_STATE_MOTION : SENSE_STATE_STILL;
+    out.cal = 100; out.rel = 80; out.rssi = -50; out.rate = 24;
+    out.online = true; out.lastSeen = at;
+    return true;
+}
 uint8_t senseCompNodeHistory(uint8_t i, uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap) {
     (void)i;
     uint8_t n = cap < SENSE_COMP_HIST ? cap : SENSE_COMP_HIST;
