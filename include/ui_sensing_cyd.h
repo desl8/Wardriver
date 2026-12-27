@@ -20,6 +20,10 @@ void uiSensingTick(TFT_eSPI& t, uint32_t now, bool advance = true);
 // LEVEL on the right: a game is not left running in the dark.
 enum class SensingTap : uint8_t { NONE, BACK, RECAL, SLEEP, ADD_WIFI };
 SensingTap uiSensingTap(int x, int y, int screenW, int screenH, uint32_t now);
+// COMPANION mode's helper list (the graphs and readouts screen): true while
+// it is the screen showing, so main.cpp sends a vertical drag here.
+bool companionListActive();
+void companionListDrag(int dy, int screenW, int screenH);   // +dy = finger went up, scroll on
 // The middle of the banner, where the boards with no touch screen (StickS3,
 // Cardputer) put their one cursor stop: pressed, it re-calibrates.
 void uiSensingBannerStop(int screenW, int screenH, int16_t& x, int16_t& y);

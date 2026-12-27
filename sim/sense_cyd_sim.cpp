@@ -216,3 +216,13 @@ bool senseCompNode(uint8_t i, SenseCompNode& out) {
     out.online = true; out.lastSeen = at;
     return true;
 }
+uint8_t senseCompNodeHistory(uint8_t i, uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap) {
+    (void)i;
+    uint8_t n = cap < SENSE_COMP_HIST ? cap : SENSE_COMP_HIST;
+    for (uint8_t k = 0; k < n; k++) {
+        const float t = millis() / 700.0f + k * 0.4f;
+        scoreOut[k] = (uint8_t)(30 + 25 * fabsf(sinf(t)));
+        if (rssiOut) rssiOut[k] = (int8_t)(-58 + (int)(6 * sinf(t * 0.5f)));
+    }
+    return n;
+}

@@ -36,8 +36,9 @@
 #define SENSE_COMP_UDP_PORT   42123
 #define SENSE_COMP_CHANNEL    6        // the shared 2.4 GHz channel without a network
 #define SENSE_COMP_MAX_NODES  16
-#define SENSE_COMP_ONLINE_MS  5000     // a helper is online if heard this recently
+#define SENSE_COMP_ONLINE_MS  10000    // a helper is online if heard this recently (tolerates lost reports)
 #define SENSE_COMP_REPORT_MS  500      // a helper broadcasts its report this often
+#define SENSE_COMP_HIST       60       // history kept per helper: one sample per ~0.5 s report (~30 s)
 #define SENSE_COMP_HELLO_MS   2000     // the board asks "who is there?" this often
 
 // The same room states as the standard engine (include/sense_cyd.h).
@@ -147,6 +148,9 @@ void     senseCompCommand(const char* cmd);  // "cal" = recalibrate every helper
 void     senseCompBlink(uint16_t id);        // blink one helper's status light (0000 = all)
 uint8_t  senseCompNodeCount();               // helpers heard since the start
 bool     senseCompNode(uint8_t i, SenseCompNode& out);         // i < count; fills online
+// Helper i's own recent history, oldest sample first: motion score (0-100)
+// and signal (dBm). Returns the number of samples written (<= cap).
+uint8_t  senseCompNodeHistory(uint8_t i, uint8_t* scoreOut, int8_t* rssiOut, uint8_t cap);
 uint8_t  senseCompLink();                    // 0 = ESP-NOW only, 1 = joined WiFi (UDP)
 uint16_t senseCompChannel();                 // 2.4 GHz channel in use
 #endif

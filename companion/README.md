@@ -49,9 +49,11 @@ port (USB CDC on boot).
 ## Network: not required
 
 - **No network (default):** every helper talks over ESP-NOW broadcast on
-  channel 6 (2.4 GHz). Helpers send a tiny broadcast ping every 20 ms so the
-  other helpers' radios have frames to measure. The board in companion mode
-  listens on the same channel, and nothing else is needed.
+  channel 6 (2.4 GHz) and sniffs the channel (promiscuous mode) for CSI.
+  Helpers send a tiny broadcast ping every 20 ms so the other helpers' radios
+  have frames to measure; the board in companion mode also sends unicast
+  pings to each helper it has heard, so a single helper alone has frames to
+  measure. The board listens on the same channel, and nothing else is needed.
 - **With a WiFi network (stronger):** run `join <ssid> <pass>` on each
   helper's serial console (115200). The helper joins that network, adds the
   router's traffic to its model, and also sends its report by UDP broadcast

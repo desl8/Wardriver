@@ -75,8 +75,9 @@ static void blinkTick(uint32_t now) {
 static uint16_t s_myId = 1;
 static char     s_ssid[33], s_pass[65];
 static bool     s_joining = false, s_joined = false, s_espNow = false;
-static uint32_t s_joinAt = 0;
+static uint32_t s_joinAt = 0, s_retryAt = 0;
 static int      s_udp = -1;
+static uint32_t s_boardIp = 0;   // the board's UDP address, learned from its $Q/$R/$B lines
 
 // ---- The radio's frames -> the motion model -----------------------------------
 static const uint8_t QN = 16;
@@ -106,6 +107,12 @@ static void IRAM_ATTR csiCb(void* ctx, wifi_csi_info_t* info) {
 }
 
 static bool csiStart() {
+  // Sniff the channel (management + data frames, ESP-NOW included): a station
+  // that is not joined to an access point gets no CSI without this.
+  wifi_promiscuous_filter_t f = {};
+  f.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA;
+  esp_wifi_set_promiscuous_filter(&f);
+  if (esp_wifi_set_promiscuous(true) != ESP_OK) return false;
   wifi_csi_config_t c = {};
   c.lltf_en = true;              // legacy long training field: 64 tones every frame
   c.htltf_en = false;
@@ -173,6 +180,7 @@ static uint8_t peersOnline(uint32_t now) {
 // ---- The transports ------------------------------------------------------------
 static void closeUdp() {
   if (s_udp >= 0) { lwip_close(s_udp); s_udp = -1; }
+  s_boardIp = 0;
 }
 static bool openUdp() {
   closeUdp();
@@ -199,6 +207,11 @@ static void sendUdp(const char* line, int len) {
   to.sin_family = AF_INET; to.sin_port = lwip_htons(SENSE_COMP_UDP_PORT);
   to.sin_addr.s_addr = htonl(INADDR_BROADCAST);
   lwip_sendto(s_udp, line, (size_t)len, 0, (sockaddr*)&to, sizeof to);
+  // Also straight to the board, once it has been heard: broadcast alone can drop.
+  if (s_boardIp) {
+    to.sin_addr.s_addr = s_boardIp;
+    lwip_sendto(s_udp, line, (size_t)len, 0, (sockaddr*)&to, sizeof to);
+  }
 }
 
 static void sendReport(uint32_t now) {
@@ -269,7 +282,7 @@ static void parkChannel() {
 
 static void beginJoin() {
   if (!s_ssid[0]) return;
-  s_joining = true; s_joinAt = millis();
+  s_joining = true; s_retryAt = 0; s_joinAt = millis();
   WiFi.begin(s_ssid, s_pass);
   Serial.printf("# joining \"%s\" (falls back to ESP-NOW if it does not answer)\n", s_ssid);
 }
@@ -277,14 +290,17 @@ static void beginJoin() {
 static void onJoined() {
   s_joining = false; s_joined = true;
   openUdp();
+  if (!s_espNow) startEspNow();   // ESP-NOW runs beside a joined network too
   Serial.printf("# joined \"%s\": channel %u, UDP broadcast on %u\n",
                 s_ssid, (unsigned)WiFi.channel(), (unsigned)SENSE_COMP_UDP_PORT);
 }
 
 static void onLost() {
   s_joined = false; closeUdp();
-  Serial.println("# link lost: back to ESP-NOW");
+  Serial.println("# link lost: back to ESP-NOW, rejoining in 5 s");
   parkChannel();
+  if (!s_espNow) startEspNow();
+  s_retryAt = millis() + 5000;
 }
 
 // ---- The serial console --------------------------------------------------------
@@ -306,7 +322,7 @@ static void consoleCommand(char* line) {
     if (s_joined) { s_joined = false; closeUdp(); WiFi.disconnect(false, false); }
     beginJoin();
   } else if (!strcasecmp(line, "forget")) {
-    s_ssid[0] = s_pass[0] = 0;
+    s_ssid[0] = s_pass[0] = 0; s_retryAt = 0;
     Preferences pr; pr.begin("companion", false);
     pr.remove("ssid"); pr.remove("pass"); pr.end();
     s_joining = s_joined = false; closeUdp();
@@ -396,7 +412,8 @@ void setup() {
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(false);
+  WiFi.setAutoReconnect(false);   // loop() rejoins on its own timer
+  WiFi.setSleep(false);           // no modem sleep: steady link, UDP and CSI
   uint8_t m[6] = {}; esp_wifi_get_mac(WIFI_IF_STA, m);
   s_myId = (uint16_t)((m[4] << 8) | m[5]); if (!s_myId) s_myId = 1;
 
@@ -406,7 +423,7 @@ void setup() {
 #endif
   if (s_ssid[0]) beginJoin();
   else parkChannel();
-  startEspNow();
+  startEspNow();   // stays on beside a joined network, so reports never stop
   resetModel();
   if (!csiStart()) note("CSI did not start: this board has no channel-state sensing");
   note("companion %04X up: %s", (unsigned)s_myId,
@@ -436,11 +453,19 @@ void loop() {
     else if ((uint32_t)(now - s_joinAt) > 10000) {
       s_joining = false;
       WiFi.disconnect(false, false);
-      note("the network did not answer; using ESP-NOW only (channel %u)", (unsigned)SENSE_COMP_CHANNEL);
+      note("the network did not answer; ESP-NOW now, another try in 15 s");
       parkChannel();
+      if (!s_espNow) startEspNow();
+      s_retryAt = now + 15000;
     }
   } else if (s_joined && WiFi.status() != WL_CONNECTED) {
     onLost();
+  }
+  // Try the saved network again after a lost link or a join that timed out.
+  // Sensing and ESP-NOW reports continue while it tries.
+  if (!s_joining && !s_joined && s_ssid[0] && s_retryAt && (int32_t)(now - s_retryAt) >= 0) {
+    s_retryAt = 0;
+    beginJoin();
   }
 
   // A ping to the broadcast address every 20 ms: the peers' radios measure
@@ -456,10 +481,16 @@ void loop() {
   if (s_joined && s_udp >= 0) {
     char buf[96];
     for (int k = 0; k < 8; k++) {
-      const int n = lwip_recvfrom(s_udp, buf, sizeof buf - 1, 0, nullptr, nullptr);
+      sockaddr_in from = {}; socklen_t fl = sizeof from;
+      const int n = lwip_recvfrom(s_udp, buf, sizeof buf - 1, 0, (sockaddr*)&from, &fl);
       if (n <= 0) break;
       buf[n] = 0;
       char* nl = strpbrk(buf, "\r\n"); if (nl) *nl = 0;
+      // $Q, $R and $B come from the board: remember its address, so reports
+      // and blink answers also go straight to it, not only by broadcast.
+      if (buf[0] == '$' && (buf[1] == 'Q' || buf[1] == 'R' || buf[1] == 'B') &&
+          from.sin_addr.s_addr && from.sin_addr.s_addr != (uint32_t)WiFi.localIP())
+        s_boardIp = from.sin_addr.s_addr;
       handleLine(buf, now);
     }
   }

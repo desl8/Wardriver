@@ -7636,7 +7636,7 @@ void setup() {
     Settings::setSenseReopen(false);
     if (!s_senseReopenBoot && Settings::sensing()) Settings::setSensing(false);
 #if SENSE_NO_BLE
-    if (s_senseReopenBoot && Settings::sensing() && senseNeedsNoBle()) {
+    if (s_senseReopenBoot && Settings::sensing() && (senseNeedsNoBle() || senseCompMode())) {
         s_senseNoBleBoot = true;
         DetectionEngine::skipBleThisBoot();
     }
@@ -9552,10 +9552,11 @@ void loop() {
 #if SENSE_NO_BLE
             // Opening on a boot that has Bluetooth, on a board that needs it
             // gone (#175): remember the screen and restart without it.
-            if (!s_senseNoBleBoot && senseNeedsNoBle() && DetectionEngine::bleUp()) {
+            if (!s_senseNoBleBoot && (senseNeedsNoBle() || senseCompMode()) && DetectionEngine::bleUp()) {
                 Settings::setSensing(true);
                 Settings::setSenseReopen(true);
-                senseRestart("without Bluetooth: HUMAN SENSING needs the heap");
+                senseRestart(senseCompMode() ? "without Bluetooth: companion mode needs ESP-NOW"
+                                             : "without Bluetooth: HUMAN SENSING needs the heap");
             }
 #endif
             // Remembered (NVS), so a board switched off in SENSING boots back
@@ -9660,6 +9661,19 @@ void loop() {
 #endif
         senseCydTick();
         SenseStore::tick(now);
+#if SENSE_NO_BLE
+        // Companion mode talks to the helpers over ESP-NOW, which needs the
+        // WiFi radio fully awake. Bluetooth is not used there and blocks that
+        // (ESP-IDF forces modem sleep while Bluetooth is up), so switch to
+        // companion mode on a boot without Bluetooth, as standard sensing
+        // does on a board that needs the heap (#175).
+        if (state == AppState::SENSING && senseCompMode() && !s_senseNoBleBoot &&
+            DetectionEngine::bleUp()) {
+            Settings::setSensing(true);
+            Settings::setSenseReopen(true);
+            senseRestart("without Bluetooth: companion mode needs ESP-NOW");
+        }
+#endif
     }
 #endif
 #if defined(CYD_GPS)
@@ -13476,12 +13490,25 @@ state == AppState::HUNT || state == AppState::DIAGNOSTICS ||
             // A tap acts on release, where the finger went down.
             static bool sGesture = false;
             static int  sDownX = 0, sDownY = 0, sLastX = 0, sLastY = 0;
+            static int  sCompDragY = 0;
+            static bool sCompMoved = false;
             // Asleep (SLEEP): the touch that wakes it does nothing else.
             if (s_senseDark) { if (touchJustUp) { senseWake(); lastTouch = now; sGesture = false; } break; }
-            if (touchJustDown) { sGesture = true; sDownX = sLastX = tp.x; sDownY = sLastY = tp.y; }
-            if (tp.valid) { sLastX = tp.x; sLastY = tp.y; }
+            if (touchJustDown) { sGesture = true; sCompMoved = false; sDownX = sLastX = tp.x; sDownY = sLastY = tp.y; sCompDragY = tp.y; }
+            if (tp.valid) {
+                if (companionListActive()) {   // companion helper list: a vertical drag scrolls it
+                    const int dy = sCompDragY - tp.y;
+                    if (dy) {
+                        companionListDrag(dy, tft.width(), tft.height());
+                        sCompDragY = tp.y;
+                        if (dy > 1 || dy < -1) sCompMoved = true;
+                    }
+                }
+                sLastX = tp.x; sLastY = tp.y;
+            }
             if (touchJustUp && sGesture && (now - lastTouch) > TOUCH_DEBOUNCE_MS) {
                 sGesture = false;
+                if (sCompMoved) { sCompMoved = false; lastTouch = now; break; }   // that was a scroll, not a tap
 #if SENSE_RICH
                 // A sideways drag of 60 px or more is a swipe to the next or
                 // previous screen; anything else is a tap where it went down.

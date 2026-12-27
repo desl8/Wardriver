@@ -1046,6 +1046,9 @@ void senseCydStop() {
 }
 
 void senseCydTick() {
+  // Nothing runs outside HUMAN SENSING; do not start an engine for a mode
+  // that is only saved for the next visit.
+  if (!s_compOn && !stdRunning()) return;
   const bool wantComp = senseCompMode() && senseCompSupported();
   if (wantComp != s_compOn) {
     if (wantComp) { stdStop(); senseCompStart(s_compSsid, s_compPass); s_compOn = true; }

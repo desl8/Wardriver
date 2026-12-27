@@ -15,7 +15,8 @@ The saved settings in NVS are kept. Needs Python 3.8+ and esptool.
 
 Build the board first, for example:  pio run -e cyd-ili9341
 Press Ctrl+C to stop. Nothing is written to the board until the final
-"Flashing ..." line.
+"Flashing ..." line. If the local build is not there yet, the script asks
+whether to build it first.
 """
 
 import argparse
@@ -98,6 +99,18 @@ def run_cmd(cmd, timeout=20):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def ask_yes_no(prompt, default=False):
+    hint = " [Y/n]" if default else " [y/N]"
+    try:
+        s = input("%s%s: " % (prompt, hint)).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
+    if not s:
+        return default
+    return s in ("y", "yes")
 
 
 def ask_choice(prompt, count, default=None):
@@ -411,13 +424,40 @@ def find_boot_app0():
     return None
 
 
-def local_flash_parts(board):
+def pio_cmd():
+    home = Path.home()
+    for p in (
+        home / ".platformio" / "penv" / "Scripts" / "pio.exe",
+        home / ".platformio" / "penv" / "bin" / "pio",
+    ):
+        if p.exists():
+            return [str(p)]
+    w = shutil.which("pio") or shutil.which("platformio")
+    return [w] if w else None
+
+
+def build_local(board):
+    cmd = pio_cmd()
+    if not cmd:
+        die("PlatformIO (pio) was not found. Install PlatformIO Core, or build with: pio run -e %s" % board)
+    print("Building %s ..." % board)
+    r = subprocess.run(cmd + ["run", "-e", board], cwd=str(Path(__file__).resolve().parent.parent))
+    if r.returncode != 0:
+        die("Build failed for '%s'." % board)
+
+
+def local_flash_parts(board, interactive=False):
     """Parts and offsets for the build in this repo's .pio/build/<board>/."""
     root = Path(__file__).resolve().parent.parent
     build = root / ".pio" / "build" / board
     firmware = build / "firmware.bin"
     partitions = build / "partitions.bin"
     bootloader = build / "bootloader.bin"
+    if interactive:
+        missing = [p.name for p in (firmware, partitions, bootloader) if not p.exists()]
+        if missing and ask_yes_no("The local build for '%s' is not there yet (%s). Build it now?"
+                                  % (board, ", ".join(missing))):
+            build_local(board)
     if not firmware.exists():
         die(
             "No local build for '%s' (%s not found).\n"
@@ -546,7 +586,7 @@ def main():
     else:
         if args.version or args.site != DEFAULT_SITE or args.repo != DEFAULT_REPO:
             die("--version, --site and --repo are for web releases. Add --web, or remove them to flash the local build.")
-        local_parts_list = local_flash_parts(board)
+        local_parts_list = local_flash_parts(board, interactive)
         needs_v5 = board in NEEDS_V5
         firmware = local_parts_list[-1][1]
         print("Board:   %s - %s" % (board, BOARD_LABELS[board]))

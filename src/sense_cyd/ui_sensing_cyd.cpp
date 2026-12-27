@@ -558,6 +558,26 @@ MapRect mapGeom(int W, int H) {
     if (m.h < 40) m.h = 40;
     return m;
 }
+// Companion mode has two views, the map and the helper list, switched by the
+// button at the bottom: 0 = map, 1 = helper list (graphs and readouts).
+uint8_t s_compView = 0;
+uint8_t s_compTop = 0;   // first helper card drawn on the list screen
+int     s_compDrag = 0;  // drag travel so far, px
+struct ToggleRect { int x, y, w, h; };
+ToggleRect compToggleGeom(const MapRect& M) {
+    ToggleRect r;
+    r.w = 60; if (r.w > M.w / 2) r.w = M.w / 2;
+    r.h = 10;
+    r.x = M.x + M.w - r.w - 2;
+    r.y = M.y + M.h - 12 + 1;
+    return r;
+}
+void drawCompToggle(TFT_eSPI& t, const MapRect& M, uint8_t view) {
+    const ToggleRect r = compToggleGeom(M);
+    t.fillRect(r.x, r.y, r.w, r.h, mixc(Theme::BG, Theme::CYAN, 45));
+    t.drawRect(r.x, r.y, r.w, r.h, Theme::CYAN);
+    textT(t, r.x + r.w / 2, r.y + 1, view == 0 ? "NODES" : "MAP", Theme::CYAN, 1, 1);
+}
 // Helper i's place on the map, 0..1 across and down: the saved place, or a
 // default spot on a ring for a helper the user has not placed yet.
 void nodeUnit(uint8_t i, uint8_t count, uint16_t id, float& ux, float& uy) {
@@ -594,8 +614,127 @@ void companionNodes(SenseCompNode* nodes, uint8_t& count) {
         if (senseCompNode(i, n)) nodes[count++] = n;
     }
 }
+// ---- COMPANION MODE: the helper list, graphs and readouts --------------------
+// One card per helper: its motion score and signal over the last ~30 s as
+// small line graphs, and its numbers as text. Cards sit one per row; when
+// they do not all fit, a vertical drag on the list moves by one card.
+const int COMP_CARD_H = 56, COMP_CARD_GAP = 4;
+const char* compStateName(uint8_t st) {
+    switch (st) {
+        case SENSE_STATE_CAL: return "CAL";
+        case SENSE_STATE_LOWDATA: return "LOW DATA";
+        case SENSE_STATE_STILL: return "STILL";
+        case SENSE_STATE_POSSIBLE: return "POSS";
+        case SENSE_STATE_MOTION: return "MOTION";
+    }
+    return "?";
+}
+void compSpark(TFT_eSPI& t, int x, int y, int w, int h, const uint8_t* v, uint8_t n,
+               int lo, int hi, int mark, uint16_t col) {
+    t.drawRect(x, y, w, h, mixc(Theme::BG, Theme::PURPLE, 90));
+    if (mark >= lo && mark <= hi) {
+        const int my = y + h - 2 - (mark - lo) * (h - 4) / (hi - lo);
+        t.drawFastHLine(x + 1, my, w - 2, mixc(Theme::BG, Theme::WHITE, 35));
+    }
+    if (n < 2) return;
+    int px = x + 1, py = 0;
+    for (uint8_t k = 0; k < n; k++) {
+        int val = v[k];
+        if (val < lo) val = lo;
+        if (val > hi) val = hi;
+        const int qx = x + 1 + (int)k * (w - 3) / (n - 1);
+        const int qy = y + h - 2 - (val - lo) * (h - 4) / (hi - lo);
+        if (k) t.drawLine(px, py, qx, qy, col);
+        px = qx; py = qy;
+    }
+}
+void drawCompCard(TFT_eSPI& t, int x, int y, int w, int h, uint8_t idx, const SenseCompNode& n) {
+    const uint16_t dim = mixc(Theme::BG, Theme::WHITE, 110);
+    const uint16_t stCol = !n.online ? mixc(Theme::BG, Theme::WHITE, 90)
+        : n.state == SENSE_STATE_MOTION ? Theme::VAPOR_PINK
+        : n.state == SENSE_STATE_POSSIBLE ? Theme::AMBER
+        : (n.state == SENSE_STATE_CAL || n.state == SENSE_STATE_LOWDATA) ? mixc(Theme::BG, Theme::CYAN, 170)
+        : Theme::GREEN;
+    t.fillRect(x, y, w, h, mixc(Theme::BG, Theme::PURPLE, 16));
+    t.drawRect(x, y, w, h, n.online ? mixc(Theme::BG, Theme::CYAN, 110) : mixc(Theme::BG, Theme::WHITE, 45));
+    char b[48];
+    snprintf(b, sizeof b, "H%u %04X%s", (unsigned)(idx + 1), (unsigned)n.id, n.online ? "" : " OFFLINE");
+    textT(t, x + 4, y + 3, b, n.online ? Theme::WHITE : dim, 1);
+    textT(t, x + w - 4, y + 3, compStateName(n.state), stCol, 1, 2);
+    uint8_t hs[SENSE_COMP_HIST], rv[SENSE_COMP_HIST];
+    int8_t hr[SENSE_COMP_HIST];
+    const uint8_t nh = senseCompNodeHistory(idx, hs, hr, SENSE_COMP_HIST);
+    int hiScore = 0, loR = -127, hiR = 0;
+    for (uint8_t k = 0; k < nh; k++) {
+        if (hs[k] > hiScore) hiScore = hs[k];
+        if (hr[k] > loR) loR = hr[k];
+        if (hr[k] < hiR) hiR = hr[k];
+        int r = hr[k];
+        if (r < -90) r = -90;
+        if (r > -30) r = -30;
+        rv[k] = (uint8_t)(r + 90);
+    }
+    const int gy = y + 14, gh = h - 26;
+    int gw = (w - 12) / 4;
+    if (gw < 30) gw = 30;
+    const int g1x = x + 4, g2x = g1x + gw + 6;
+    compSpark(t, g1x, gy, gw, gh, hs, nh, 0, 100, MOTION_LINE, Theme::VAPOR_PINK);
+    compSpark(t, g2x, gy, gw, gh, rv, nh, 0, 60, -1, Theme::CYAN);
+    textT(t, g1x, y + h - 10, "MOTION", dim, 1);
+    textT(t, g2x, y + h - 10, "RSSI", dim, 1);
+    const int rx = g2x + gw + 6;
+    char l1[40], l2[40], l3[40];
+    snprintf(l1, sizeof l1, "SCORE %u  MAX %d", (unsigned)n.score, hiScore);
+    snprintf(l2, sizeof l2, "CSI %u/s  CAL %u%%", (unsigned)n.rate, (unsigned)n.cal);
+    snprintf(l3, sizeof l3, "RSSI %d  REL %u%%", (int)n.rssi, (unsigned)n.rel);
+    textT(t, rx, y + 15, l1, n.online ? Theme::WHITE : dim, 1);
+    textT(t, rx, y + 26, l2, mixc(Theme::BG, Theme::WHITE, 180), 1);
+    textT(t, rx, y + 37, l3, mixc(Theme::BG, Theme::WHITE, 180), 1);
+    (void)loR; (void)hiR;
+}
+void companionListScreen(TFT_eSPI& t, uint32_t now) {
+    const int W = t.width(), H = t.height();
+    const MapRect M = mapGeom(W, H);
+    backdrop(t, now);
+    SenseCompNode nodes[SENSE_COMP_MAX_NODES]; uint8_t count = 0;
+    companionNodes(nodes, count);
+    const int listTop = M.y + 16, stripY = M.y + M.h - 12;
+    int perPage = (stripY - listTop + COMP_CARD_GAP) / (COMP_CARD_H + COMP_CARD_GAP);
+    if (perPage < 1) perPage = 1;
+    const int maxTop = count > perPage ? count - perPage : 0;
+    if (s_compTop > maxTop) s_compTop = (uint8_t)maxTop;
+    char hd[48];
+    if (count) {
+        const int last = s_compTop + (count - s_compTop < perPage ? count - s_compTop : perPage);
+        snprintf(hd, sizeof hd, "HELPERS %u  SHOW %u-%d", (unsigned)count, (unsigned)(s_compTop + 1), last);
+    } else {
+        snprintf(hd, sizeof hd, "NO HELPERS HEARD YET");
+    }
+    textT(t, M.x + 4, M.y + 4, hd, Theme::CYAN, 1);
+    if (count > perPage) textT(t, M.x + M.w - 4, M.y + 4, "DRAG TO SCROLL", mixc(Theme::BG, Theme::WHITE, 140), 1, 2);
+    if (!count) {
+        textT(t, M.x + M.w / 2, listTop + (stripY - listTop) / 2 - 8, "FLASH companion/ FIRMWARE ON HELPERS",
+              mixc(Theme::BG, Theme::WHITE, 150), 1, 1);
+        textT(t, M.x + M.w / 2, listTop + (stripY - listTop) / 2 + 6, "no network needed: ESP-NOW channel 6",
+              mixc(Theme::BG, Theme::WHITE, 110), 1, 1);
+    } else {
+        for (int row = 0; row < perPage; row++) {
+            const uint8_t i = (uint8_t)(s_compTop + row);
+            if (i >= count) break;
+            drawCompCard(t, M.x + 4, listTop + row * (COMP_CARD_H + COMP_CARD_GAP), M.w - 8, COMP_CARD_H, i, nodes[i]);
+        }
+    }
+    t.fillRect(M.x, stripY, M.w, 12, mixc(Theme::BG, Theme::BLACK, 140));
+    char ln[48];
+    snprintf(ln, sizeof ln, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
+             (unsigned)count, count == 1 ? "" : "s");
+    textT(t, M.x + 4, stripY + 2, ln, Theme::CYAN, 1);
+    drawCompToggle(t, M, 1);
+    t.drawRect(M.x, M.y, M.w, M.h, Theme::PURPLE);
+}
 void companionScreen(TFT_eSPI& t, uint32_t now) {
     const int W = t.width(), H = t.height();
+    if (s_compView) { companionListScreen(t, now); return; }
     const MapRect M = mapGeom(W, H);
     backdrop(t, now);
     t.fillRect(M.x, M.y, M.w, M.h, mixc(Theme::BG, Theme::PURPLE, 20));
@@ -665,24 +804,27 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
     }
     // The strip along the bottom of the map: the link, and the hottest helper
     // or the search for helpers.
-    const int sy = M.y + M.h - 10;
-    t.fillRect(M.x, sy, M.w, 10, mixc(Theme::BG, Theme::BLACK, 140));
+    const int sy = M.y + M.h - 12;
+    t.fillRect(M.x, sy, M.w, 12, mixc(Theme::BG, Theme::BLACK, 140));
+    const ToggleRect tog = compToggleGeom(M);
     char line[80];
     if (!count) {
         snprintf(line, sizeof line, "SEARCHING FOR COMPANIONS%.*s", (int)((now / 400) % 4), "...");
-        textT(t, M.x + 4, sy + 1, line, Theme::CYAN, 1);
+        textT(t, M.x + 4, sy + 2, line, Theme::CYAN, 1);
     } else {
         snprintf(line, sizeof line, "%s  %u node%s", senseCompLink() == 1 ? "LINK: WIFI" : "LINK: ESP-NOW",
                  (unsigned)count, count == 1 ? "" : "s");
-        textT(t, M.x + 4, sy + 1, line, Theme::CYAN, 1);
+        textT(t, M.x + 4, sy + 2, line, Theme::CYAN, 1);
         char st[24]; uint16_t sc = Theme::AMBER;
         if (!anyOnline) { snprintf(st, sizeof st, "NO HELPERS ONLINE"); }
         else if (hotScore >= 28) { snprintf(st, sizeof st, "MOTION NEAR H%u", (unsigned)(hottest + 1)); sc = Theme::VAPOR_PINK; }
         else if (hotScore >= 12) { snprintf(st, sizeof st, "MOVE NEAR H%u", (unsigned)(hottest + 1)); }
         else { snprintf(st, sizeof st, "ROOM STILL"); sc = Theme::GREEN; }
         const int lw = (int)strlen(st) * 6;
-        if (M.w >= 230) textT(t, M.x + M.w - lw - 4, sy + 1, st, sc, 1);
+        const int stx = tog.x - 4 - lw;
+        if (stx > M.x + 4 + (int)strlen(line) * 6 + 4) textT(t, stx, sy + 2, st, sc, 1);
     }
+    drawCompToggle(t, M, 0);
     // How to place a marker (or that helpers are needed at all).
     textT(t, M.x + 4, M.y + 3, count ? "TAP MARKER, TAP ITS PLACE" : "FLASH companion/ FIRMWARE ON HELPERS",
           mixc(Theme::BG, Theme::WHITE, 140), 1);
@@ -691,6 +833,13 @@ void companionScreen(TFT_eSPI& t, uint32_t now) {
 // A tap on the map: pick the helper under it, or put the picked helper there.
 void companionTap(int x, int y, int W, int H) {
     const MapRect M = mapGeom(W, H);
+    const ToggleRect tg = compToggleGeom(M);
+    if (x >= tg.x && x <= tg.x + tg.w && y >= tg.y && y <= tg.y + tg.h + 4) {
+        s_compView = s_compView ? 0 : 1;   // map <-> helper list
+        s_compDrag = 0;
+        return;
+    }
+    if (s_compView) return;   // the list only scrolls (companionListDrag)
     if (x < M.x || x >= M.x + M.w || y < M.y || y >= M.y + M.h) return;
     SenseCompNode nodes[SENSE_COMP_MAX_NODES]; uint8_t count = 0;
     companionNodes(nodes, count);
@@ -767,6 +916,22 @@ void pageDots(TFT_eSPI& t) {
 }
 #endif
 }  // namespace
+
+bool companionListActive() { return senseCompMode() && s_compView == 1; }
+
+void companionListDrag(int dy, int screenW, int screenH) {
+    if (!companionListActive() || !dy) return;
+    const MapRect M = mapGeom(screenW, screenH);
+    const int listTop = M.y + 16, stripY = M.y + M.h - 12;
+    int perPage = (stripY - listTop + COMP_CARD_GAP) / (COMP_CARD_H + COMP_CARD_GAP);
+    if (perPage < 1) perPage = 1;
+    const int count = (int)senseCompNodeCount();
+    const int maxTop = count > perPage ? count - perPage : 0;
+    s_compDrag += dy;
+    while (s_compDrag >= 28 && s_compTop > 0) { s_compTop--; s_compDrag -= 28; }
+    while (s_compDrag <= -28 && s_compTop < maxTop) { s_compTop++; s_compDrag += 28; }
+    if ((s_compTop == 0 && s_compDrag > 0) || (s_compTop >= maxTop && s_compDrag < 0)) s_compDrag = 0;
+}
 
 void uiSensingInit(TFT_eSPI& t) {
     s_L = &layFor(t.width(), t.height());

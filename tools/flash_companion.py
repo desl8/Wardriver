@@ -12,7 +12,8 @@ and esptool. Use the same script for every helper board.
     python tools/flash_companion.py --list-ports
     python tools/flash_companion.py --dry-run
 
-Build the helper first, or add --build:
+When the build is not there yet, the script asks whether to build it first
+(same as --build, without the flag):
     pio run -d companion -e esp32dev
     pio run -d companion -e heltec
 """
@@ -68,11 +69,16 @@ def build(env):
         base.die("Build failed for '%s'." % env)
 
 
-def local_parts(env, boot_offset):
+def local_parts(env, boot_offset, interactive=False):
     build_dir = COMPANION / ".pio" / "build" / env
     firmware = build_dir / "firmware.bin"
     partitions = build_dir / "partitions.bin"
     bootloader = build_dir / "bootloader.bin"
+    if interactive:
+        missing = [p.name for p in (firmware, partitions, bootloader) if not p.exists()]
+        if missing and base.ask_yes_no("The companion build for '%s' is not there yet (%s). Build it now?"
+                                       % (env, ", ".join(missing))):
+            build(env)
     if not firmware.exists():
         base.die(
             "No companion build for '%s' (%s not found).\n"
@@ -150,7 +156,7 @@ def main():
         build(env)
 
     label, chip, boot_offset = BOARD_MAP[env]
-    parts = local_parts(env, boot_offset)
+    parts = local_parts(env, boot_offset, interactive)
 
     esp = base.find_esptool()
     if not esp:
